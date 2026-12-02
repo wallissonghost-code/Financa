@@ -260,8 +260,11 @@ class _FinancaAppState extends State<FinancaApp> {
                 if (bank == null) return;
                 update(() {
                   selectedBank = bank;
-                  if (bank != 'Outro banco') name.text = bank;
-                  else if (_bankOptions.contains(name.text)) name.clear();
+                  if (bank != 'Outro banco') {
+                    name.text = bank;
+                  } else if (_bankOptions.contains(name.text)) {
+                    name.clear();
+                  }
                 });
               },
             ),
