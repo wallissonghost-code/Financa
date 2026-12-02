@@ -843,7 +843,15 @@ class _FinancaAppState extends State<FinancaApp> {
               ],
               const Divider(height: 30),
               const Text('Receitas', style: TextStyle(color: Color(0xFF37D69B))), _amount(income, size: 22),
-              const SizedBox(height: 12), const Text('Despesas', style: TextStyle(color: Color(0xFFFF8D91))), _amount(expenses, size: 22),
+              const SizedBox(height: 12), const Text('Despesas pagas', style: TextStyle(color: Color(0xFFFF8D91))), _amount(expenses, size: 22),
+              if (tab == 0) ...[
+                const SizedBox(height: 12),
+                const Text('Despesas a pagar', style: TextStyle(color: Color(0xFFFF8D91))),
+                _amount(plannedExpenses + pendingTotal, size: 22),
+                const Divider(height: 22),
+                const Text('Total de despesas e compromissos', style: TextStyle(color: Colors.white70, fontSize: 13)),
+                _amount(expenses + plannedExpenses + pendingTotal, size: 23),
+              ],
             ]))),
             if (tab == 0) ...[
               const SizedBox(height: 12),
