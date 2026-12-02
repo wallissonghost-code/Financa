@@ -102,39 +102,55 @@ class _FinancaAppState extends State<FinancaApp> {
 
   Future<void> _edit({TransactionEntry? existing}) async {
     final name = TextEditingController(text: existing?.description ?? '');
-    final amount = TextEditingController(text: existing == null ? '' : money(existing.cents).replaceAll('R\u0024 ', ''));
+    final amount = TextEditingController(text: existing == null ? '' : money(existing.cents).replaceAll('R$ ', ''));
     bool income = existing?.income ?? false;
-    final result = await showDialog<TransactionEntry>(
+    String? error;
+    final result = await showModalBottomSheet<TransactionEntry>(
       context: context,
-      builder: (context) => StatefulBuilder(builder: (context, update) => AlertDialog(
-        title: Text(existing == null ? 'Nova transação' : 'Editar transação'),
-        content: Column(mainAxisSize: MainAxisSize.min, children: [
-          TextField(controller: name, maxLength: 80, decoration: const InputDecoration(labelText: 'Descrição')),
-          TextField(controller: amount, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Valor (R\u0024)')),
-          SwitchListTile(title: Text(income ? 'Receita' : 'Despesa'), value: income, onChanged: (v) => update(() => income = v)),
-        ]),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar')),
-          FilledButton(onPressed: () {
-            final cents = parseMoney(amount.text);
-            if (name.text.trim().isEmpty || cents == null || cents == 0) {
-              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Informe descrição e valor válido.')));
-              return;
-            }
-            Navigator.pop(context, TransactionEntry(
-              id: existing?.id ?? DateTime.now().microsecondsSinceEpoch.toString(),
-              description: name.text.trim(),
-              cents: cents,
-              income: income,
-              date: existing?.date ?? DateTime.now(),
-            ));
-          }, child: const Text('Salvar')),
-        ],
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: const Color(0xFF18242C),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (sheetContext) => StatefulBuilder(builder: (sheetContext, update) => Padding(
+        padding: EdgeInsets.fromLTRB(20, 20, 20, MediaQuery.viewInsetsOf(sheetContext).bottom + 24),
+        child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text(existing == null ? 'Adicionar transação' : 'Editar transação',
+            style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 18),
+          SegmentedButton<bool>(
+            segments: const [
+              ButtonSegment(value: false, label: Text('Despesa')),
+              ButtonSegment(value: true, label: Text('Receita')),
+            ],
+            selected: {income},
+            onSelectionChanged: (v) => update(() => income = v.first)),
+          const SizedBox(height: 14),
+          TextField(controller: name, maxLength: 80,
+            decoration: const InputDecoration(labelText: 'Descrição', border: OutlineInputBorder())),
+          const SizedBox(height: 8),
+          TextField(controller: amount,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: const InputDecoration(labelText: 'Valor (R$)', hintText: 'Ex.: 20,00', border: OutlineInputBorder())),
+          if (error != null) Padding(padding: const EdgeInsets.only(top: 8),
+            child: Text(error!, style: const TextStyle(color: Color(0xFFFF8D91)))),
+          const SizedBox(height: 18),
+          FilledButton(
+            onPressed: () {
+              final cents = parseMoney(amount.text);
+              if (name.text.trim().isEmpty || cents == null || cents <= 0) {
+                update(() => error = 'Informe uma descrição e um valor válido.');
+                return;
+              }
+              Navigator.of(sheetContext).pop(TransactionEntry(
+                id: existing?.id ?? DateTime.now().microsecondsSinceEpoch.toString(),
+                description: name.text.trim(), cents: cents, income: income,
+                date: existing?.date ?? DateTime.now()));
+            },
+            child: const Padding(padding: EdgeInsets.all(12), child: Text('Salvar transação'))),
+        ]))),
       )),
     );
-    name.dispose();
-    amount.dispose();
-    if (result == null) return;
+    if (!mounted || result == null) return;
     setState(() {
       entries.removeWhere((e) => e.id == result.id);
       entries.add(result);
