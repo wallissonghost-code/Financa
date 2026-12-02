@@ -665,6 +665,7 @@ class _FinancaAppState extends State<FinancaApp> {
     final sorted = [...monthly]..sort((a, b) => b.date.compareTo(a.date));
     final pendingInvoices = cards.where((c) => c.nextInvoice != null && c.nextInvoice! > 0).toList();
     final pendingTotal = pendingInvoices.fold<int>(0, (total, c) => total + c.nextInvoice!);
+    final availableAfterCommitments = income - expenses + plannedIncome - plannedExpenses - pendingTotal;
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       navigatorKey: _navigatorKey,
@@ -711,7 +712,14 @@ class _FinancaAppState extends State<FinancaApp> {
             Text(tab == 0 ? 'Resumo do mês' : 'Transações', style: const TextStyle(color: Colors.white, fontSize: 23, fontWeight: FontWeight.w700)),
             const SizedBox(height: 18),
             Card(color: const Color(0xFF18242C), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)), child: Padding(padding: const EdgeInsets.all(20), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Row(children: [Icon(Icons.account_balance_wallet_outlined, color: Color(0xFF37D69B), size: 19), SizedBox(width: 8), Text('Saldo do mês', style: TextStyle(color: Colors.white70))]), const SizedBox(height: 10), _amount(income - expenses, size: 36),
+              Row(children: [const Icon(Icons.account_balance_wallet_outlined, color: Color(0xFF37D69B), size: 19), const SizedBox(width: 8), Text(tab == 0 ? 'Livre após compromissos' : 'Saldo realizado do mês', style: const TextStyle(color: Colors.white70))]),
+              const SizedBox(height: 10), _amount(tab == 0 ? availableAfterCommitments : income - expenses, size: 36),
+              if (tab == 0) ...[
+                const SizedBox(height: 6),
+                const Text('Já desconta as faturas cadastradas e despesas previstas.', style: TextStyle(fontSize: 12, color: Colors.white60)),
+                const SizedBox(height: 12),
+                Row(children: [const Expanded(child: Text('Saldo antes dos compromissos', style: TextStyle(fontSize: 12, color: Colors.white70))), SizedBox(width: 135, child: _amount(income - expenses, size: 17))]),
+              ],
               const Divider(height: 30),
               const Text('Receitas', style: TextStyle(color: Color(0xFF37D69B))), _amount(income, size: 22),
               const SizedBox(height: 12), const Text('Despesas', style: TextStyle(color: Color(0xFFFF8D91))), _amount(expenses, size: 22),
@@ -725,7 +733,7 @@ class _FinancaAppState extends State<FinancaApp> {
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   const Text('Planejamento do mês', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
                   const SizedBox(height: 5),
-                  const Text('Inclui lançamentos previstos e próximas faturas, sem alterar o saldo realizado.',
+                  const Text('Detalhamento do saldo livre, com lançamentos previstos e faturas.',
                     style: TextStyle(fontSize: 12, color: Colors.white60)),
                   const SizedBox(height: 12),
                   Row(children: [
@@ -739,7 +747,7 @@ class _FinancaAppState extends State<FinancaApp> {
                   ]),
                   const Divider(height: 24),
                   const Text('Saldo projetado', style: TextStyle(color: Colors.white70)),
-                  _amount(income - expenses + plannedIncome - plannedExpenses - pendingTotal, size: 29),
+                  _amount(availableAfterCommitments, size: 29),
                 ]),
               ),
             ],
@@ -747,7 +755,7 @@ class _FinancaAppState extends State<FinancaApp> {
               const SizedBox(height: 20),
               const Text('Próximas despesas', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
               const SizedBox(height: 6),
-              const Text('Faturas previstas, ainda não descontadas do saldo.',
+              const Text('Faturas já abatidas do saldo livre acima, ainda não pagas.',
                 style: TextStyle(fontSize: 12, color: Colors.white60)),
               const SizedBox(height: 10),
               Container(
