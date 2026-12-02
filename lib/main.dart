@@ -212,37 +212,73 @@ class _FinancaAppState extends State<FinancaApp> {
   Widget _walletSection(String title, List<FinanceItem> items, bool isCard) => Column(
     crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [
-        Expanded(child: Text(title, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold))),
+        Expanded(child: Text(title, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w700))),
         IconButton(tooltip: isCard ? 'Cadastrar cartão' : 'Cadastrar dívida',
-          onPressed: () => _editWallet(isCard: isCard), icon: const Icon(Icons.add_circle_outline)),
+          onPressed: () => _editWallet(isCard: isCard), icon: const Icon(Icons.add_circle_outline, size: 23)),
       ]),
-      if (items.isEmpty) const Padding(padding: EdgeInsets.symmetric(vertical: 16),
+      if (items.isEmpty) const Padding(padding: EdgeInsets.symmetric(vertical: 12),
         child: Text('Nenhum cadastro ainda.', style: TextStyle(color: Colors.white60))),
-      for (final item in items) Card(
-        color: const Color(0xFF18242C),
-        child: Padding(padding: const EdgeInsets.all(12), child: Row(children: [
-          Icon(isCard ? Icons.credit_card_outlined : Icons.receipt_long_outlined,
-            color: const Color(0xFF37D69B)),
-          const SizedBox(width: 12),
-          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(item.name, maxLines: 2, overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontWeight: FontWeight.w600)),
-            Text(isCard ? 'Utilizado' : 'Saldo devedor', style: const TextStyle(color: Colors.white60, fontSize: 12)),
-            _amount(item.cents, size: 19),
-            if (isCard && item.limit != null) ...[
-              const Text('Limite total', style: TextStyle(color: Colors.white60, fontSize: 12)),
-              _amount(item.limit!, size: 16),
-              const Text('Disponível estimado', style: TextStyle(color: Colors.white60, fontSize: 12)),
-              _amount(item.limit! - item.cents, size: 16),
-            ],
-          ])),
-          PopupMenuButton<String>(onSelected: (v) => v == 'edit'
-              ? _editWallet(isCard: isCard, existing: item) : _removeWallet(item, isCard),
-            itemBuilder: (_) => const [
-              PopupMenuItem(value: 'edit', child: Text('Editar')),
-              PopupMenuItem(value: 'delete', child: Text('Excluir')),
+      for (final item in items)
+        Container(
+          margin: const EdgeInsets.only(bottom: 10),
+          padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
+          decoration: BoxDecoration(
+            color: const Color(0xFF18242C),
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(color: const Color(0xFF253A3D),
+                  borderRadius: BorderRadius.circular(10)),
+                child: Icon(isCard ? Icons.credit_card_outlined : Icons.receipt_long_outlined,
+                  color: const Color(0xFF37D69B), size: 19),
+              ),
+              const SizedBox(width: 10),
+              Expanded(child: Text(item.name, maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700))),
+              PopupMenuButton<String>(tooltip: 'Opções', iconSize: 21,
+                onSelected: (v) => v == 'edit'
+                  ? _editWallet(isCard: isCard, existing: item) : _removeWallet(item, isCard),
+                itemBuilder: (_) => const [
+                  PopupMenuItem(value: 'edit', child: Text('Editar')),
+                  PopupMenuItem(value: 'delete', child: Text('Excluir')),
+                ]),
             ]),
-        ]))),
+            const SizedBox(height: 8),
+            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(isCard ? 'Utilizado' : 'Saldo devedor',
+                  style: const TextStyle(fontSize: 12, color: Colors.white60)),
+                const SizedBox(height: 3),
+                _amount(item.cents, size: 18),
+              ])),
+              if (isCard && item.limit != null) ...[
+                const SizedBox(width: 10),
+                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                  const Text('Disponível', style: TextStyle(fontSize: 12, color: Colors.white60)),
+                  const SizedBox(height: 3),
+                  _amount(item.limit! - item.cents, size: 18),
+                ])),
+              ],
+            ]),
+            if (isCard && item.limit != null) ...[
+              const SizedBox(height: 12),
+              ClipRRect(borderRadius: BorderRadius.circular(4),
+                child: LinearProgressIndicator(
+                  value: item.limit! <= 0 ? 0.0 : (item.cents / item.limit!).clamp(0.0, 1.0),
+                  minHeight: 5,
+                  backgroundColor: const Color(0xFF33434A),
+                  valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFF37D69B)),
+                )),
+              const SizedBox(height: 5),
+              Align(alignment: Alignment.centerRight,
+                child: Text('Limite total: ${_hidden ? '••••••' : money(item.limit!)}',
+                  style: const TextStyle(fontSize: 11, color: Colors.white60))),
+            ],
+          ]),
+        ),
     ]);
 
   Widget _walletView() => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
