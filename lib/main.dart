@@ -102,7 +102,7 @@ class _FinancaAppState extends State<FinancaApp> {
 
   Future<void> _edit({TransactionEntry? existing}) async {
     final name = TextEditingController(text: existing?.description ?? '');
-    final amount = TextEditingController(text: existing == null ? '' : money(existing.cents).replaceAll('R$ ', ''));
+    final amount = TextEditingController(text: existing == null ? '' : money(existing.cents).replaceAll('R\u0024 ', ''));
     bool income = existing?.income ?? false;
     String? error;
     final result = await showModalBottomSheet<TransactionEntry>(
@@ -130,7 +130,7 @@ class _FinancaAppState extends State<FinancaApp> {
           const SizedBox(height: 8),
           TextField(controller: amount,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            decoration: const InputDecoration(labelText: 'Valor (R$)', hintText: 'Ex.: 20,00', border: OutlineInputBorder())),
+            decoration: const InputDecoration(labelText: 'Valor (R\u0024)', hintText: 'Ex.: 20,00', border: OutlineInputBorder())),
           if (error != null) Padding(padding: const EdgeInsets.only(top: 8),
             child: Text(error!, style: const TextStyle(color: Color(0xFFFF8D91)))),
           const SizedBox(height: 18),
@@ -148,7 +148,7 @@ class _FinancaAppState extends State<FinancaApp> {
             },
             child: const Padding(padding: EdgeInsets.all(12), child: Text('Salvar transação'))),
         ]))),
-      )),
+      ),
     );
     if (!mounted || result == null) return;
     setState(() {
