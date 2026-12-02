@@ -61,6 +61,17 @@ int? parseMoney(String input) {
   return units * 100 + (parts.length == 2 ? int.parse(parts.last.padRight(2, '0')) : 0);
 }
 
+class FinanceItem {
+  final String id, name;
+  final int cents;
+  final int? limit;
+  const FinanceItem({required this.id, required this.name, required this.cents, this.limit});
+  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'cents': cents, 'limit': limit};
+  factory FinanceItem.fromJson(Map<String, dynamic> j) => FinanceItem(
+    id: j['id'] as String, name: j['name'] as String,
+    cents: (j['cents'] as num).toInt(), limit: (j['limit'] as num?)?.toInt());
+}
+
 class FinancaApp extends StatefulWidget {
   const FinancaApp({super.key});
   @override
@@ -69,6 +80,8 @@ class FinancaApp extends StatefulWidget {
 
 class _FinancaAppState extends State<FinancaApp> {
   final List<TransactionEntry> entries = [];
+  final List<FinanceItem> cards = [];
+  final List<FinanceItem> debts = [];
   bool hidden = true;
   bool loaded = false;
   int tab = 0;
@@ -88,6 +101,10 @@ class _FinancaAppState extends State<FinancaApp> {
     } catch (_) {
       // Preserve the stored value if parsing fails; do not overwrite it automatically.
     }
+    try {
+      cards.addAll((jsonDecode(prefs.getString('cards_v1') ?? '[]') as List).map((e) => FinanceItem.fromJson(Map<String, dynamic>.from(e as Map))));
+      debts.addAll((jsonDecode(prefs.getString('debts_v1') ?? '[]') as List).map((e) => FinanceItem.fromJson(Map<String, dynamic>.from(e as Map))));
+    } catch (_) { /* Preserve existing storage on read failure. */ }
     if (!mounted) return;
     setState(() {
       hidden = prefs.getBool('hidden_v1') ?? true;
@@ -99,6 +116,116 @@ class _FinancaAppState extends State<FinancaApp> {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('transactions_v1', jsonEncode(entries.map((e) => e.toJson()).toList()));
   }
+
+  Future<void> _saveWallet() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('cards_v1', jsonEncode(cards.map((e) => e.toJson()).toList()));
+    await prefs.setString('debts_v1', jsonEncode(debts.map((e) => e.toJson()).toList()));
+  }
+
+  Future<void> _editWallet({required bool isCard, FinanceItem? existing}) async {
+    final name = TextEditingController(text: existing?.name ?? '');
+    final amount = TextEditingController(text: existing == null ? '' : money(existing.cents).replaceAll('R\u0024 ', ''));
+    final limit = TextEditingController(text: existing?.limit == null ? '' : money(existing!.limit!).replaceAll('R\u0024 ', ''));
+    String? error;
+    final navContext = _navigatorKey.currentContext;
+    if (navContext == null) return;
+    final result = await showDialog<FinanceItem>(context: navContext,
+      builder: (dialogContext) => StatefulBuilder(builder: (c, update) => AlertDialog(
+        backgroundColor: const Color(0xFF18242C),
+        title: Text(isCard ? 'Cartão' : 'Dívida'),
+        content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(controller: name, maxLength: 60, decoration: InputDecoration(labelText: isCard ? 'Nome do cartão' : 'Nome da dívida')),
+          TextField(controller: amount, keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: InputDecoration(labelText: isCard ? 'Valor utilizado (R\u0024)' : 'Saldo devedor (R\u0024)')),
+          if (isCard) TextField(controller: limit, keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: const InputDecoration(labelText: 'Limite total (opcional)')),
+          if (error != null) Text(error!, style: const TextStyle(color: Color(0xFFFF8D91))),
+        ])),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cancelar')),
+          FilledButton(onPressed: () {
+            final cents = parseMoney(amount.text);
+            final max = limit.text.trim().isEmpty ? null : parseMoney(limit.text);
+            if (name.text.trim().isEmpty || cents == null || (isCard && limit.text.trim().isNotEmpty && max == null)) {
+              update(() => error = 'Informe nome e valores válidos.');
+              return;
+            }
+            Navigator.pop(dialogContext, FinanceItem(
+              id: existing?.id ?? DateTime.now().microsecondsSinceEpoch.toString(),
+              name: name.text.trim(), cents: cents, limit: isCard ? max : null));
+          }, child: const Text('Salvar')),
+        ],
+      )));
+    if (!mounted || result == null) return;
+    setState(() {
+      final target = isCard ? cards : debts;
+      target.removeWhere((e) => e.id == result.id);
+      target.add(result);
+    });
+    await _saveWallet();
+  }
+
+  Future<void> _removeWallet(FinanceItem item, bool isCard) async {
+    final navContext = _navigatorKey.currentContext;
+    if (navContext == null) return;
+    final confirm = await showDialog<bool>(context: navContext, builder: (c) => AlertDialog(
+      title: const Text('Excluir cadastro?'), content: Text(item.name),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancelar')),
+        TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Excluir')),
+      ]));
+    if (confirm != true || !mounted) return;
+    setState(() => (isCard ? cards : debts).removeWhere((e) => e.id == item.id));
+    await _saveWallet();
+  }
+
+  Widget _walletSection(String title, List<FinanceItem> items, bool isCard) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [
+        Expanded(child: Text(title, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold))),
+        IconButton(tooltip: isCard ? 'Cadastrar cartão' : 'Cadastrar dívida',
+          onPressed: () => _editWallet(isCard: isCard), icon: const Icon(Icons.add_circle_outline)),
+      ]),
+      if (items.isEmpty) const Padding(padding: EdgeInsets.symmetric(vertical: 16),
+        child: Text('Nenhum cadastro ainda.', style: TextStyle(color: Colors.white60))),
+      for (final item in items) Card(
+        color: const Color(0xFF18242C),
+        child: Padding(padding: const EdgeInsets.all(12), child: Row(children: [
+          Icon(isCard ? Icons.credit_card_outlined : Icons.receipt_long_outlined,
+            color: const Color(0xFF37D69B)),
+          const SizedBox(width: 12),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(item.name, maxLines: 2, overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontWeight: FontWeight.w600)),
+            Text(isCard ? 'Utilizado' : 'Saldo devedor', style: const TextStyle(color: Colors.white60, fontSize: 12)),
+            _amount(item.cents, size: 19),
+            if (isCard && item.limit != null) ...[
+              const Text('Limite total', style: TextStyle(color: Colors.white60, fontSize: 12)),
+              _amount(item.limit!, size: 16),
+              const Text('Disponível estimado', style: TextStyle(color: Colors.white60, fontSize: 12)),
+              _amount(item.limit! - item.cents, size: 16),
+            ],
+          ])),
+          PopupMenuButton<String>(onSelected: (v) => v == 'edit'
+              ? _editWallet(isCard: isCard, existing: item) : _removeWallet(item, isCard),
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: 'edit', child: Text('Editar')),
+              PopupMenuItem(value: 'delete', child: Text('Excluir')),
+            ]),
+        ]))),
+    ]);
+
+  Widget _walletView() => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+    const Text('Carteira', style: TextStyle(fontSize: 23, fontWeight: FontWeight.bold)),
+    const SizedBox(height: 8),
+    const Text('Cartões e dívidas são acompanhados separadamente das receitas e despesas.',
+      style: TextStyle(color: Colors.white60)),
+    const SizedBox(height: 20),
+    _walletSection('Cartões', cards, true),
+    const SizedBox(height: 22),
+    _walletSection('Dívidas', debts, false),
+  ]);
 
   Future<void> _togglePrivacy() async {
     setState(() => hidden = !hidden);
@@ -197,7 +324,7 @@ class _FinancaAppState extends State<FinancaApp> {
       home: Scaffold(
         resizeToAvoidBottomInset: true,
         appBar: AppBar(backgroundColor: const Color(0xFF0C141A), title: const Text('Finança', style: TextStyle(fontWeight: FontWeight.w700, color: Colors.white)), actions: [
-          IconButton(tooltip: 'Adicionar transação', onPressed: () => _edit(), icon: const Icon(Icons.add_circle_outline)),
+          if (tab != 2) IconButton(tooltip: 'Adicionar transação', onPressed: () => _edit(), icon: const Icon(Icons.add_circle_outline)),
           IconButton(tooltip: hidden ? 'Mostrar valores' : 'Ocultar valores',
             onPressed: _togglePrivacy, icon: Icon(hidden ? Icons.visibility_off_outlined : Icons.visibility_outlined)),
         ]),
@@ -205,6 +332,8 @@ class _FinancaAppState extends State<FinancaApp> {
           physics: const ClampingScrollPhysics(),
           padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
           children: [
+            if (tab == 2) _walletView(),
+            if (tab != 2) ...[
             Text(tab == 0 ? 'Resumo do mês' : 'Transações', style: const TextStyle(color: Colors.white, fontSize: 23, fontWeight: FontWeight.w700)),
             const SizedBox(height: 18),
             Card(color: const Color(0xFF18242C), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)), child: Padding(padding: const EdgeInsets.all(20), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -228,12 +357,14 @@ class _FinancaAppState extends State<FinancaApp> {
                   ]),
               ])),
             )),
+            ],
           ],
         )),
         bottomNavigationBar: NavigationBar(backgroundColor: const Color(0xFF152128), selectedIndex: tab, onDestinationSelected: (value) => setState(() => tab = value),
           destinations: const [
             NavigationDestination(icon: Icon(Icons.dashboard_outlined), label: 'Início'),
             NavigationDestination(icon: Icon(Icons.receipt_long_outlined), label: 'Transações'),
+            NavigationDestination(icon: Icon(Icons.account_balance_wallet_outlined), label: 'Carteira'),
           ]),
       ),
     );
