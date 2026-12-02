@@ -67,6 +67,7 @@ class _FinancaAppState extends State<FinancaApp> {
   bool hidden = true;
   bool loaded = false;
   int tab = 0;
+  final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
 
   @override
   void initState() {
@@ -105,8 +106,10 @@ class _FinancaAppState extends State<FinancaApp> {
     final amount = TextEditingController(text: existing == null ? '' : money(existing.cents).replaceAll('R\u0024 ', ''));
     bool income = existing?.income ?? false;
     String? error;
+    final navigatorContext = _navigatorKey.currentContext;
+    if (navigatorContext == null) return;
     final result = await showModalBottomSheet<TransactionEntry>(
-      context: context,
+      context: navigatorContext,
       isScrollControlled: true,
       useSafeArea: true,
       backgroundColor: const Color(0xFF18242C),
@@ -181,17 +184,20 @@ class _FinancaAppState extends State<FinancaApp> {
     final sorted = [...monthly]..sort((a, b) => b.date.compareTo(a.date));
     return MaterialApp(
       debugShowCheckedModeBanner: false,
+      navigatorKey: _navigatorKey,
       title: 'Finança',
       theme: ThemeData(useMaterial3: true, brightness: Brightness.dark,
         colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF37D69B), brightness: Brightness.dark),
         scaffoldBackgroundColor: const Color(0xFF0C141A)),
       home: Scaffold(
+        resizeToAvoidBottomInset: true,
         appBar: AppBar(backgroundColor: const Color(0xFF0C141A), title: const Text('Finança', style: TextStyle(fontWeight: FontWeight.w700, color: Colors.white)), actions: [
           IconButton(tooltip: hidden ? 'Mostrar valores' : 'Ocultar valores',
             onPressed: _togglePrivacy, icon: Icon(hidden ? Icons.visibility_off_outlined : Icons.visibility_outlined)),
         ]),
         body: !loaded ? const Center(child: CircularProgressIndicator()) : SafeArea(child: ListView(
-          padding: const EdgeInsets.all(20),
+          physics: const ClampingScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 110),
           children: [
             Text(tab == 0 ? 'Resumo do mês' : 'Transações', style: const TextStyle(color: Colors.white, fontSize: 23, fontWeight: FontWeight.w700)),
             const SizedBox(height: 18),
