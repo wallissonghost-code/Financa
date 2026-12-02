@@ -93,6 +93,26 @@ class FinanceItem {
     cents: (j['cents'] as num).toInt(), limit: (j['limit'] as num?)?.toInt(), nextInvoice: (j['nextInvoice'] as num?)?.toInt());
 }
 
+class CardInstallment {
+  final String id, cardId, description;
+  final int totalCents, count;
+  final DateTime firstMonth;
+  const CardInstallment({required this.id, required this.cardId, required this.description,
+    required this.totalCents, required this.count, required this.firstMonth});
+  Map<String, dynamic> toJson() => {'id': id, 'cardId': cardId, 'description': description,
+    'totalCents': totalCents, 'count': count, 'firstMonth': firstMonth.toIso8601String()};
+  factory CardInstallment.fromJson(Map<String, dynamic> j) => CardInstallment(
+    id: j['id'] as String, cardId: j['cardId'] as String, description: j['description'] as String,
+    totalCents: (j['totalCents'] as num).toInt(), count: (j['count'] as num).toInt(),
+    firstMonth: DateTime.parse(j['firstMonth'] as String));
+  int amountFor(DateTime month) {
+    final index = (month.year - firstMonth.year) * 12 + month.month - firstMonth.month;
+    if (index < 0 || index >= count || count <= 0) return 0;
+    final base = totalCents ~/ count;
+    return base + (index < totalCents % count ? 1 : 0);
+  }
+}
+
 class InvestmentItem {
   final String id, name, type;
   final int contributed, current;
@@ -118,6 +138,7 @@ class _FinancaAppState extends State<FinancaApp> {
   final List<FinanceItem> cards = [];
   final List<FinanceItem> debts = [];
   final List<InvestmentItem> investments = [];
+  final List<CardInstallment> installments = [];
   bool hidden = true;
   bool loaded = false;
   bool authReady = false;
@@ -133,7 +154,7 @@ class _FinancaAppState extends State<FinancaApp> {
     _authSubscription = FirebaseAuth.instance.authStateChanges().listen((user) async {
       if (!mounted) return;
       setState(() { signedIn = user; authReady = true; loaded = false; cloudError = null; });
-      entries.clear(); cards.clear(); debts.clear(); investments.clear();
+      entries.clear(); cards.clear(); debts.clear(); investments.clear(); installments.clear();
       if (user != null) await _loadCloud(user.uid);
     });
   }
@@ -165,6 +186,8 @@ class _FinancaAppState extends State<FinancaApp> {
           (e) => FinanceItem.fromJson(Map<String, dynamic>.from(e as Map))));
         debts.addAll(((data['debts'] as List?) ?? []).map(
           (e) => FinanceItem.fromJson(Map<String, dynamic>.from(e as Map))));
+        installments.addAll(((data['installments'] as List?) ?? []).map(
+          (e) => CardInstallment.fromJson(Map<String, dynamic>.from(e as Map))));
         investments.addAll(((data['investments'] as List?) ?? []).map(
           (e) => InvestmentItem.fromJson(Map<String, dynamic>.from(e as Map))));
         loaded = true;
@@ -183,6 +206,7 @@ class _FinancaAppState extends State<FinancaApp> {
         'cards': cards.map((e) => e.toJson()).toList(),
         'debts': debts.map((e) => e.toJson()).toList(),
         'investments': investments.map((e) => e.toJson()).toList(),
+        'installments': installments.map((e) => e.toJson()).toList(),
         'updatedAt': FieldValue.serverTimestamp(),
       });
       if (mounted && cloudError != null) setState(() => cloudError = null);
@@ -207,6 +231,10 @@ class _FinancaAppState extends State<FinancaApp> {
       investments.addAll((jsonDecode(prefs.getString('investments_v1') ?? '[]') as List)
         .map((e) => InvestmentItem.fromJson(Map<String, dynamic>.from(e as Map))));
     } catch (_) { /* Preserve unreadable data. */ }
+    try {
+      installments.addAll((jsonDecode(prefs.getString('installments_v1') ?? '[]') as List)
+        .map((e) => CardInstallment.fromJson(Map<String, dynamic>.from(e as Map))));
+    } catch (_) { /* Keep unreadable stored data. */ }
     if (!mounted) return;
     setState(() {
       hidden = prefs.getBool('hidden_v1') ?? true;
@@ -224,6 +252,7 @@ class _FinancaAppState extends State<FinancaApp> {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('cards_v1', jsonEncode(cards.map((e) => e.toJson()).toList()));
     await prefs.setString('debts_v1', jsonEncode(debts.map((e) => e.toJson()).toList()));
+    await prefs.setString('installments_v1', jsonEncode(installments.map((e) => e.toJson()).toList()));
     await _syncCloud();
   }
 
@@ -316,7 +345,80 @@ class _FinancaAppState extends State<FinancaApp> {
         TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Excluir')),
       ]));
     if (confirm != true || !mounted) return;
-    setState(() => (isCard ? cards : debts).removeWhere((e) => e.id == item.id));
+    setState(() {
+      (isCard ? cards : debts).removeWhere((e) => e.id == item.id);
+      if (isCard) installments.removeWhere((e) => e.cardId == item.id);
+    });
+    await _saveWallet();
+  }
+
+  int _installmentTotal(String cardId, DateTime month) => installments
+    .where((e) => e.cardId == cardId)
+    .fold<int>(0, (sum, e) => sum + e.amountFor(month));
+
+  int _invoiceFor(FinanceItem card, DateTime month) {
+    final automatic = _installmentTotal(card.id, month);
+    final now = DateTime.now();
+    // A manually entered current invoice may already include the purchases.
+    if (month.year == now.year && month.month == now.month && card.nextInvoice != null) {
+      return card.nextInvoice!;
+    }
+    return automatic;
+  }
+
+  Future<void> _addInstallment(FinanceItem card) async {
+    final description = TextEditingController();
+    final amount = TextEditingController();
+    final count = TextEditingController(text: '1');
+    DateTime firstMonth = DateTime(DateTime.now().year, DateTime.now().month);
+    String? error;
+    final ctx = _navigatorKey.currentContext;
+    if (ctx == null) return;
+    final result = await showDialog<CardInstallment>(context: ctx,
+      builder: (dialog) => StatefulBuilder(builder: (context, update) => AlertDialog(
+        title: Text('Parcelar no ${card.name}'),
+        content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(controller: description, maxLength: 60,
+            decoration: const InputDecoration(labelText: 'Compra')),
+          TextField(controller: amount, keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: const InputDecoration(labelText: 'Valor total da compra (R\u0024)')),
+          TextField(controller: count, keyboardType: TextInputType.number,
+            decoration: const InputDecoration(labelText: 'Número de parcelas')),
+          const SizedBox(height: 10),
+          ListTile(contentPadding: EdgeInsets.zero, title: const Text('Primeira fatura'),
+            subtitle: Text('${firstMonth.month.toString().padLeft(2, '0')}/${firstMonth.year}'),
+            trailing: const Icon(Icons.calendar_month_outlined),
+            onTap: () async {
+              final selected = await showDatePicker(context: dialog,
+                initialDate: firstMonth, firstDate: DateTime(2020), lastDate: DateTime(2100));
+              if (selected != null) update(() => firstMonth = DateTime(selected.year, selected.month));
+            }),
+          if (error != null) Text(error!, style: const TextStyle(color: Colors.redAccent)),
+        ])),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('Cancelar')),
+          FilledButton(onPressed: () {
+            final cents = parseMoney(amount.text);
+            final number = int.tryParse(count.text.trim());
+            if (description.text.trim().isEmpty || cents == null || cents <= 0 ||
+                number == null || number < 1 || number > 120) {
+              update(() => error = 'Informe compra, valor e 1 a 120 parcelas.');
+              return;
+            }
+            Navigator.pop(dialog, CardInstallment(
+              id: DateTime.now().microsecondsSinceEpoch.toString(), cardId: card.id,
+              description: description.text.trim(), totalCents: cents, count: number,
+              firstMonth: firstMonth));
+          }, child: const Text('Salvar')),
+        ],
+      )));
+    if (result == null || !mounted) return;
+    setState(() => installments.add(result));
+    await _saveWallet();
+  }
+
+  Future<void> _removeInstallment(CardInstallment item) async {
+    setState(() => installments.removeWhere((e) => e.id == item.id));
     await _saveWallet();
   }
 
@@ -374,12 +476,31 @@ class _FinancaAppState extends State<FinancaApp> {
                 ])),
               ],
             ]),
-            if (isCard && item.nextInvoice != null) ...[
+            if (isCard) ...[
               const SizedBox(height: 10),
               Row(children: [
                 const Expanded(child: Text('Próxima fatura', style: TextStyle(fontSize: 13, color: Colors.white70))),
-                SizedBox(width: 130, child: _amount(item.nextInvoice!, size: 17)),
+                SizedBox(width: 130, child: _amount(_invoiceFor(item, DateTime.now()), size: 17)),
               ]),
+            ],
+            if (isCard) ...[
+              const SizedBox(height: 8),
+              Align(alignment: Alignment.centerLeft, child: TextButton.icon(
+                onPressed: () => _addInstallment(item),
+                icon: const Icon(Icons.add_circle_outline, size: 18),
+                label: const Text('Adicionar compra parcelada'))),
+              for (final purchase in installments.where((e) => e.cardId == item.id))
+                Row(children: [
+                  Expanded(child: Text(
+                    '${purchase.description} • ${purchase.count}x • ${hidden ? '•••' : money(purchase.totalCents)}',
+                    maxLines: 2, overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 12, color: Colors.white70))),
+                  IconButton(tooltip: 'Excluir parcelamento', onPressed: () => _removeInstallment(purchase),
+                    icon: const Icon(Icons.delete_outline, size: 18)),
+                ]),
+              if (item.nextInvoice != null && installments.any((e) => e.cardId == item.id))
+                const Text('Fatura manual prevalece neste mês para evitar cobrança duplicada.',
+                  style: TextStyle(fontSize: 11, color: Colors.white60)),
             ],
             if (isCard && item.limit != null) ...[
               const SizedBox(height: 12),
