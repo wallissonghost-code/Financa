@@ -251,7 +251,7 @@ class _FinancaAppState extends State<FinancaApp> {
         content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
           if (isCard) ...[
             DropdownButtonFormField<String>(
-              value: selectedBank,
+              initialValue: selectedBank,
               isExpanded: true,
               decoration: const InputDecoration(labelText: 'Instituição'),
               items: [..._bankOptions, 'Outro banco'].map((bank) =>
@@ -433,7 +433,7 @@ class _FinancaAppState extends State<FinancaApp> {
           Text(existing == null ? 'Novo investimento' : 'Editar investimento',
             style: const TextStyle(fontSize: 21, fontWeight: FontWeight.bold)),
           const SizedBox(height: 16),
-          DropdownButtonFormField<String>(value: _investmentTypes.contains(type) ? type : 'Outros',
+          DropdownButtonFormField<String>(initialValue: _investmentTypes.contains(type) ? type : 'Outros',
             isExpanded: true, decoration: const InputDecoration(labelText: 'Tipo de investimento'),
             items: _investmentTypes.map((v) => DropdownMenuItem(value: v, child: Text(v))).toList(),
             onChanged: (v) { if (v != null) update(() => type = v); }),
