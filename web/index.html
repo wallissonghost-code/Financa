@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <base href="$FLUTTER_BASE_HREF">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#09141a">
+  <meta name="description" content="Finança — controle financeiro pessoal">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>Finança</title>
+  <script>
+    (function () {
+      const KEY = 'financa_web_build_etag_v1';
+      let lastCheck = 0;
+      let busy = false;
+      async function checkUpdate() {
+        if (busy || document.visibilityState === 'hidden' || Date.now() - lastCheck < 20000) return;
+        busy = true;
+        lastCheck = Date.now();
+        try {
+          // GitHub Pages sends an ETag for the deployed Flutter bundle.
+          // A cache-busting URL bypasses stale browser caches.
+          const url = new URL('main.dart.js', document.baseURI);
+          url.searchParams.set('_check', Date.now().toString());
+          const response = await fetch(url, { method: 'HEAD', cache: 'no-store' });
+          if (!response.ok) return;
+          const version = response.headers.get('etag') || response.headers.get('last-modified');
+          if (!version) return;
+          const previous = localStorage.getItem(KEY);
+          localStorage.setItem(KEY, version);
+          if (previous && previous !== version) {
+            if ('serviceWorker' in navigator) {
+              const registrations = await navigator.serviceWorker.getRegistrations();
+              await Promise.all(registrations.map(reg => reg.unregister()));
+            }
+            const fresh = new URL(location.href);
+            fresh.searchParams.set('_build', encodeURIComponent(version));
+            location.replace(fresh.href);
+          }
+        } catch (e) {
+          console.warn('Finança: não foi possível verificar atualizações.', e);
+        } finally {
+          busy = false;
+        }
+      }
+      window.addEventListener('pageshow', checkUpdate);
+      document.addEventListener('visibilitychange', function () {
+        if (document.visibilityState === 'visible') checkUpdate();
+      });
+      setInterval(checkUpdate, 300000);
+    })();
+  </script>
+  <script src="flutter_bootstrap.js" async></script>
+</head>
+<body></body>
+</html>
