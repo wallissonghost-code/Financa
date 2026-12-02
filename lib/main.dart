@@ -362,13 +362,6 @@ class _FinancaAppState extends State<FinancaApp> {
                 const SizedBox(height: 3),
                 _amount(item.cents, size: 18),
               ])),
-              if (isCard && item.nextInvoice != null) ...[
-              const SizedBox(height: 10),
-              Row(children: [
-                const Expanded(child: Text('Próxima fatura', style: TextStyle(fontSize: 13, color: Colors.white70))),
-                _amount(item.nextInvoice!, size: 17),
-              ]),
-            ],
             if (isCard && item.limit != null) ...[
                 const SizedBox(width: 10),
                 Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
@@ -378,6 +371,13 @@ class _FinancaAppState extends State<FinancaApp> {
                 ])),
               ],
             ]),
+            if (isCard && item.nextInvoice != null) ...[
+              const SizedBox(height: 10),
+              Row(children: [
+                const Expanded(child: Text('Próxima fatura', style: TextStyle(fontSize: 13, color: Colors.white70))),
+                SizedBox(width: 130, child: _amount(item.nextInvoice!, size: 17)),
+              ]),
+            ],
             if (isCard && item.limit != null) ...[
               const SizedBox(height: 12),
               ClipRRect(borderRadius: BorderRadius.circular(4),
@@ -489,8 +489,8 @@ class _FinancaAppState extends State<FinancaApp> {
   }
 
   Widget _investmentsView() {
-    final total = investments.fold<int>(0, (sum, e) => sum + e.current);
-    final principal = investments.fold<int>(0, (sum, e) => sum + e.contributed);
+    final total = investments.fold<int>(0, (total, e) => total + e.current);
+    final principal = investments.fold<int>(0, (total, e) => total + e.contributed);
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [
         const Expanded(child: Text('Investimentos', style: TextStyle(fontSize: 23, fontWeight: FontWeight.bold))),
@@ -655,13 +655,13 @@ class _FinancaAppState extends State<FinancaApp> {
   Widget build(BuildContext context) {
     final now = DateTime.now();
     final monthly = entries.where((e) => e.date.year == now.year && e.date.month == now.month).toList();
-    final income = monthly.where((e) => e.income && !e.planned).fold<int>(0, (sum, e) => sum + e.cents);
-    final expenses = monthly.where((e) => !e.income && !e.planned).fold<int>(0, (sum, e) => sum + e.cents);
-    final plannedIncome = monthly.where((e) => e.income && e.planned).fold<int>(0, (sum, e) => sum + e.cents);
-    final plannedExpenses = monthly.where((e) => !e.income && e.planned).fold<int>(0, (sum, e) => sum + e.cents);
+    final income = monthly.where((e) => e.income && !e.planned).fold<int>(0, (total, e) => total + e.cents);
+    final expenses = monthly.where((e) => !e.income && !e.planned).fold<int>(0, (total, e) => total + e.cents);
+    final plannedIncome = monthly.where((e) => e.income && e.planned).fold<int>(0, (total, e) => total + e.cents);
+    final plannedExpenses = monthly.where((e) => !e.income && e.planned).fold<int>(0, (total, e) => total + e.cents);
     final sorted = [...monthly]..sort((a, b) => b.date.compareTo(a.date));
     final pendingInvoices = cards.where((c) => c.nextInvoice != null && c.nextInvoice! > 0).toList();
-    final pendingTotal = pendingInvoices.fold<int>(0, (sum, c) => sum + c.nextInvoice!);
+    final pendingTotal = pendingInvoices.fold<int>(0, (total, c) => total + c.nextInvoice!);
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       navigatorKey: _navigatorKey,
@@ -773,7 +773,7 @@ class _FinancaAppState extends State<FinancaApp> {
               ),
             ],
             const SizedBox(height: 18),
-            Text('Movimentações', style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w700)),
+            const Text('Movimentações', style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w700)),
             if (sorted.isEmpty) const Padding(padding: EdgeInsets.symmetric(vertical: 28), child: Text('Nenhuma movimentação neste mês.')),
             for (final entry in sorted) Card(color: const Color(0xFF18242C), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)), child: ListTile(
               title: Text(entry.description, maxLines: 2, overflow: TextOverflow.ellipsis),
