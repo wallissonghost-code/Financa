@@ -274,7 +274,7 @@ class _FinancaAppState extends State<FinancaApp> {
                 )),
               const SizedBox(height: 5),
               Align(alignment: Alignment.centerRight,
-                child: Text('Limite total: ${_hidden ? '••••••' : money(item.limit!)}',
+                child: Text('Limite total: ${hidden ? '••••••' : money(item.limit!)}',
                   style: const TextStyle(fontSize: 11, color: Colors.white60))),
             ],
           ]),
