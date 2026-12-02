@@ -65,11 +65,12 @@ class FinanceItem {
   final String id, name;
   final int cents;
   final int? limit;
-  const FinanceItem({required this.id, required this.name, required this.cents, this.limit});
-  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'cents': cents, 'limit': limit};
+  final int? nextInvoice;
+  const FinanceItem({required this.id, required this.name, required this.cents, this.limit, this.nextInvoice});
+  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'cents': cents, 'limit': limit, 'nextInvoice': nextInvoice};
   factory FinanceItem.fromJson(Map<String, dynamic> j) => FinanceItem(
     id: j['id'] as String, name: j['name'] as String,
-    cents: (j['cents'] as num).toInt(), limit: (j['limit'] as num?)?.toInt());
+    cents: (j['cents'] as num).toInt(), limit: (j['limit'] as num?)?.toInt(), nextInvoice: (j['nextInvoice'] as num?)?.toInt());
 }
 
 class FinancaApp extends StatefulWidget {
@@ -135,6 +136,7 @@ class _FinancaAppState extends State<FinancaApp> {
     final name = TextEditingController(text: existing?.name ?? '');
     final amount = TextEditingController(text: existing == null ? '' : money(existing.cents).replaceAll('R\u0024 ', ''));
     final limit = TextEditingController(text: existing?.limit == null ? '' : money(existing!.limit!).replaceAll('R\u0024 ', ''));
+    final invoice = TextEditingController(text: existing?.nextInvoice == null ? '' : money(existing!.nextInvoice!).replaceAll('R\u0024 ', ''));
     String? error;
     String selectedBank = _bankOptions.contains(existing?.name) ? existing!.name : 'Outro banco';
     final navContext = _navigatorKey.currentContext;
@@ -167,6 +169,8 @@ class _FinancaAppState extends State<FinancaApp> {
               decoration: InputDecoration(labelText: isCard ? 'Nome do banco ou cartão' : 'Nome da dívida')),
           TextField(controller: amount, keyboardType: const TextInputType.numberWithOptions(decimal: true),
             decoration: InputDecoration(labelText: isCard ? 'Valor utilizado (R\u0024)' : 'Saldo devedor (R\u0024)')),
+          if (isCard) TextField(controller: invoice, keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: const InputDecoration(labelText: 'Próxima fatura (opcional)')),
           if (isCard) TextField(controller: limit, keyboardType: const TextInputType.numberWithOptions(decimal: true),
             decoration: const InputDecoration(labelText: 'Limite total (opcional)')),
           if (error != null) Text(error!, style: const TextStyle(color: Color(0xFFFF8D91))),
@@ -176,13 +180,14 @@ class _FinancaAppState extends State<FinancaApp> {
           FilledButton(onPressed: () {
             final cents = parseMoney(amount.text);
             final max = limit.text.trim().isEmpty ? null : parseMoney(limit.text);
-            if (name.text.trim().isEmpty || cents == null || (isCard && limit.text.trim().isNotEmpty && max == null)) {
+            final next = invoice.text.trim().isEmpty ? null : parseMoney(invoice.text);
+            if (name.text.trim().isEmpty || cents == null || (isCard && limit.text.trim().isNotEmpty && max == null) || (isCard && invoice.text.trim().isNotEmpty && next == null)) {
               update(() => error = 'Informe nome e valores válidos.');
               return;
             }
             Navigator.pop(dialogContext, FinanceItem(
               id: existing?.id ?? DateTime.now().microsecondsSinceEpoch.toString(),
-              name: name.text.trim(), cents: cents, limit: isCard ? max : null));
+              name: name.text.trim(), cents: cents, limit: isCard ? max : null, nextInvoice: isCard ? next : null));
           }, child: const Text('Salvar')),
         ],
       )));
@@ -254,7 +259,14 @@ class _FinancaAppState extends State<FinancaApp> {
                 const SizedBox(height: 3),
                 _amount(item.cents, size: 18),
               ])),
-              if (isCard && item.limit != null) ...[
+              if (isCard && item.nextInvoice != null) ...[
+              const SizedBox(height: 10),
+              Row(children: [
+                const Expanded(child: Text('Próxima fatura', style: TextStyle(fontSize: 13, color: Colors.white70))),
+                _amount(item.nextInvoice!, size: 17),
+              ]),
+            ],
+            if (isCard && item.limit != null) ...[
                 const SizedBox(width: 10),
                 Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
                   const Text('Disponível', style: TextStyle(fontSize: 12, color: Colors.white60)),
