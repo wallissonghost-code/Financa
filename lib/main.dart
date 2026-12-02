@@ -836,80 +836,65 @@ class _FinancaAppState extends State<FinancaApp> {
               Row(children: [const Icon(Icons.account_balance_wallet_outlined, color: Color(0xFF37D69B), size: 19), const SizedBox(width: 8), Text(tab == 0 ? 'Livre após compromissos' : 'Saldo realizado do mês', style: const TextStyle(color: Colors.white70))]),
               const SizedBox(height: 10), _amount(tab == 0 ? availableAfterCommitments : income - expenses, size: 36),
               if (tab == 0) ...[
-                const SizedBox(height: 6),
-                const Text('Já desconta as faturas cadastradas e despesas previstas.', style: TextStyle(fontSize: 12, color: Colors.white60)),
+                const SizedBox(height: 7),
+                const Text('Estimativa: receitas menos lançamentos e contas previstas.', style: TextStyle(fontSize: 12, color: Colors.white60)),
+                const Divider(height: 26),
+                Row(children: [
+                  const Expanded(child: Text('Receitas do mês', style: TextStyle(color: Color(0xFF37D69B)))),
+                  SizedBox(width: 140, child: _amount(income + plannedIncome, size: 19)),
+                ]),
                 const SizedBox(height: 12),
-                Row(children: [const Expanded(child: Text('Saldo antes dos compromissos', style: TextStyle(fontSize: 12, color: Colors.white70))), SizedBox(width: 135, child: _amount(income - expenses, size: 17))]),
-              ],
-              const Divider(height: 30),
-              const Text('Receitas', style: TextStyle(color: Color(0xFF37D69B))), _amount(income, size: 22),
-              const SizedBox(height: 12), const Text('Despesas pagas', style: TextStyle(color: Color(0xFFFF8D91))), _amount(expenses, size: 22),
-              if (tab == 0) ...[
+                Row(children: [
+                  const Expanded(child: Text('Compromissos do mês', style: TextStyle(color: Color(0xFFFF8D91)))),
+                  SizedBox(width: 140, child: _amount(expenses + plannedExpenses + pendingTotal, size: 19)),
+                ]),
+                if (debts.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  Text('Dívidas cadastradas na Carteira não são pagamentos confirmados nem entram automaticamente neste mês.',
+                    style: const TextStyle(fontSize: 11, color: Colors.white60)),
+                ],
+              ] else ...[
+                const Divider(height: 26),
+                const Text('Receitas registradas', style: TextStyle(color: Color(0xFF37D69B))),
+                _amount(income, size: 22),
                 const SizedBox(height: 12),
-                const Text('Despesas a pagar', style: TextStyle(color: Color(0xFFFF8D91))),
-                _amount(plannedExpenses + pendingTotal, size: 22),
-                const Divider(height: 22),
-                const Text('Total de despesas e compromissos', style: TextStyle(color: Colors.white70, fontSize: 13)),
-                _amount(expenses + plannedExpenses + pendingTotal, size: 23),
+                const Text('Saídas registradas', style: TextStyle(color: Color(0xFFFF8D91))),
+                _amount(expenses, size: 22),
               ],
             ]))),
-            if (tab == 0) ...[
+            if (tab == 0 && (pendingInvoices.isNotEmpty || plannedExpenses > 0 || debts.isNotEmpty)) ...[
               const SizedBox(height: 12),
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(color: const Color(0xFF18242C),
-                  borderRadius: BorderRadius.circular(16)),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  const Text('Planejamento do mês', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
-                  const SizedBox(height: 5),
-                  const Text('Detalhamento do saldo livre, com lançamentos previstos e faturas.',
-                    style: TextStyle(fontSize: 12, color: Colors.white60)),
-                  const SizedBox(height: 12),
-                  Row(children: [
-                    const Expanded(child: Text('Receitas previstas', style: TextStyle(color: Color(0xFF37D69B)))),
-                    SizedBox(width: 130, child: _amount(plannedIncome, size: 17)),
-                  ]),
-                  const SizedBox(height: 8),
-                  Row(children: [
-                    const Expanded(child: Text('Despesas previstas', style: TextStyle(color: Color(0xFFFF8D91)))),
-                    SizedBox(width: 130, child: _amount(plannedExpenses + pendingTotal, size: 17)),
-                  ]),
-                  const Divider(height: 24),
-                  const Text('Saldo projetado', style: TextStyle(color: Colors.white70)),
-                  _amount(availableAfterCommitments, size: 29),
-                ]),
-              ),
-            ],
-            if (tab == 0 && pendingInvoices.isNotEmpty) ...[
-              const SizedBox(height: 20),
-              const Text('Próximas despesas', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
-              const SizedBox(height: 6),
-              const Text('Faturas já abatidas do saldo livre acima, ainda não pagas.',
-                style: TextStyle(fontSize: 12, color: Colors.white60)),
-              const SizedBox(height: 10),
-              Container(
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(color: const Color(0xFF18242C),
-                  borderRadius: BorderRadius.circular(16)),
-                child: Column(children: [
-                  for (final card in pendingInvoices) Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 7),
-                    child: Row(children: [
-                      const Icon(Icons.credit_card_outlined, color: Color(0xFF37D69B), size: 20),
-                      const SizedBox(width: 10),
-                      Expanded(child: Text('Fatura ${card.name}', maxLines: 1,
-                        overflow: TextOverflow.ellipsis)),
-                      const SizedBox(width: 8),
-                      SizedBox(width: 125, child: _amount(-_invoiceFor(card, now), size: 16)),
+              Card(color: const Color(0xFF18242C),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                child: ExpansionTile(
+                  title: const Text('Ver contas e detalhes', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+                  subtitle: const Text('Faturas, despesas previstas e dívidas'),
+                  childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                  children: [
+                    for (final card in pendingInvoices) Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 5),
+                      child: Row(children: [
+                        Expanded(child: Text('Fatura ${card.name}')),
+                        _amount(_invoiceFor(card, now), size: 15),
+                      ]),
+                    ),
+                    if (plannedExpenses > 0) Row(children: [
+                      const Expanded(child: Text('Outras despesas previstas')),
+                      _amount(plannedExpenses, size: 15),
                     ]),
-                  ),
-                  const Divider(height: 18),
-                  Row(children: [
-                    const Expanded(child: Text('Total previsto',
-                      style: TextStyle(color: Colors.white70))),
-                    SizedBox(width: 125, child: _amount(pendingTotal, size: 18)),
-                  ]),
-                ]),
+                    if (debts.isNotEmpty) ...[
+                      const Divider(height: 22),
+                      const Align(alignment: Alignment.centerLeft, child: Text('Dívidas cadastradas (fora do cálculo)', style: TextStyle(fontSize: 12, color: Colors.white60))),
+                      for (final debt in debts) Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        child: Row(children: [
+                          Expanded(child: Text(debt.name)),
+                          _amount(debt.cents, size: 15),
+                        ]),
+                      ),
+                    ],
+                  ],
+                ),
               ),
             ],
             const SizedBox(height: 18),
