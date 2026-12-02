@@ -1,0 +1,214 @@
+import 'dart:convert';
+import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(const FinancaApp());
+}
+
+class TransactionEntry {
+  final String id;
+  final String description;
+  final int cents;
+  final bool income;
+  final DateTime date;
+
+  const TransactionEntry({
+    required this.id,
+    required this.description,
+    required this.cents,
+    required this.income,
+    required this.date,
+  });
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'description': description,
+    'cents': cents,
+    'income': income,
+    'date': date.toIso8601String(),
+  };
+
+  factory TransactionEntry.fromJson(Map<String, dynamic> json) => TransactionEntry(
+    id: json['id'] as String,
+    description: json['description'] as String,
+    cents: json['cents'] as int,
+    income: json['income'] as bool,
+    date: DateTime.parse(json['date'] as String),
+  );
+}
+
+String money(int cents) {
+  final sign = cents < 0 ? '-' : '';
+  final abs = cents.abs();
+  final digits = (abs ~/ 100).toString();
+  final grouped = digits.replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (m) => '.');
+  return '$sign\u0052\u0024 $grouped,${(abs % 100).toString().padLeft(2, '0')}';
+}
+
+int? parseMoney(String input) {
+  final normalized = input.trim().replaceAll('R\u0024', '').replaceAll(' ', '').replaceAll('.', '').replaceAll(',', '.');
+  if (!RegExp(r'^\d+(\.\d{1,2})?$').hasMatch(normalized)) return null;
+  final parts = normalized.split('.');
+  final units = int.tryParse(parts[0]);
+  if (units == null || units > 9000000000000) return null;
+  return units * 100 + (parts.length == 2 ? int.parse(parts[1].padRight(2, '0')) : 0);
+}
+
+class FinancaApp extends StatefulWidget {
+  const FinancaApp({super.key});
+  @override
+  State<FinancaApp> createState() => _FinancaAppState();
+}
+
+class _FinancaAppState extends State<FinancaApp> {
+  final List<TransactionEntry> entries = [];
+  bool hidden = true;
+  bool loaded = false;
+  int tab = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final prefs = await SharedPreferences.getInstance();
+    try {
+      final decoded = jsonDecode(prefs.getString('transactions_v1') ?? '[]') as List;
+      entries.addAll(decoded.map((e) => TransactionEntry.fromJson(Map<String, dynamic>.from(e as Map))));
+    } catch (_) {
+      // Preserve the stored value if parsing fails; do not overwrite it automatically.
+    }
+    if (!mounted) return;
+    setState(() {
+      hidden = prefs.getBool('hidden_v1') ?? true;
+      loaded = true;
+    });
+  }
+
+  Future<void> _save() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('transactions_v1', jsonEncode(entries.map((e) => e.toJson()).toList()));
+  }
+
+  Future<void> _togglePrivacy() async {
+    setState(() => hidden = !hidden);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('hidden_v1', hidden);
+  }
+
+  Future<void> _edit({TransactionEntry? existing}) async {
+    final name = TextEditingController(text: existing?.description ?? '');
+    final amount = TextEditingController(text: existing == null ? '' : money(existing.cents).replaceAll('R\u0024 ', ''));
+    bool income = existing?.income ?? false;
+    final result = await showDialog<TransactionEntry>(
+      context: context,
+      builder: (context) => StatefulBuilder(builder: (context, update) => AlertDialog(
+        title: Text(existing == null ? 'Nova transação' : 'Editar transação'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(controller: name, maxLength: 80, decoration: const InputDecoration(labelText: 'Descrição')),
+          TextField(controller: amount, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Valor (R\u0024)')),
+          SwitchListTile(title: Text(income ? 'Receita' : 'Despesa'), value: income, onChanged: (v) => update(() => income = v)),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar')),
+          FilledButton(onPressed: () {
+            final cents = parseMoney(amount.text);
+            if (name.text.trim().isEmpty || cents == null || cents == 0) {
+              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Informe descrição e valor válido.')));
+              return;
+            }
+            Navigator.pop(context, TransactionEntry(
+              id: existing?.id ?? DateTime.now().microsecondsSinceEpoch.toString(),
+              description: name.text.trim(),
+              cents: cents,
+              income: income,
+              date: existing?.date ?? DateTime.now(),
+            ));
+          }, child: const Text('Salvar')),
+        ],
+      )),
+    );
+    name.dispose();
+    amount.dispose();
+    if (result == null) return;
+    setState(() {
+      entries.removeWhere((e) => e.id == result.id);
+      entries.add(result);
+    });
+    await _save();
+  }
+
+  Future<void> _delete(TransactionEntry entry) async {
+    setState(() => entries.removeWhere((e) => e.id == entry.id));
+    await _save();
+  }
+
+  Widget _amount(int cents, {double size = 28}) => LayoutBuilder(builder: (context, constraints) =>
+    FittedBox(
+      fit: BoxFit.scaleDown,
+      alignment: Alignment.centerLeft,
+      child: Text(hidden ? 'R\u0024 ••••••••' : money(cents), maxLines: 1, softWrap: false,
+        style: TextStyle(fontSize: size, fontWeight: FontWeight.w700, fontFeatures: const [FontFeature.tabularFigures()])),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final now = DateTime.now();
+    final monthly = entries.where((e) => e.date.year == now.year && e.date.month == now.month).toList();
+    final income = monthly.where((e) => e.income).fold<int>(0, (sum, e) => sum + e.cents);
+    final expenses = monthly.where((e) => !e.income).fold<int>(0, (sum, e) => sum + e.cents);
+    final sorted = [...monthly]..sort((a, b) => b.date.compareTo(a.date));
+    return MaterialApp(
+      debugShowCheckedModeBanner: false,
+      title: 'Finança',
+      theme: ThemeData(useMaterial3: true, brightness: Brightness.dark,
+        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF37D69B), brightness: Brightness.dark),
+        scaffoldBackgroundColor: const Color(0xFF101715)),
+      home: Scaffold(
+        appBar: AppBar(title: const Text('Finança'), actions: [
+          IconButton(tooltip: hidden ? 'Mostrar valores' : 'Ocultar valores',
+            onPressed: _togglePrivacy, icon: Icon(hidden ? Icons.visibility_off_outlined : Icons.visibility_outlined)),
+        ]),
+        body: !loaded ? const Center(child: CircularProgressIndicator()) : SafeArea(child: ListView(
+          padding: const EdgeInsets.all(20),
+          children: [
+            Text(tab == 0 ? 'Resumo do mês' : 'Transações', style: Theme.of(context).textTheme.headlineSmall),
+            const SizedBox(height: 18),
+            Card(child: Padding(padding: const EdgeInsets.all(20), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('Saldo do mês'), const SizedBox(height: 10), _amount(income - expenses, size: 36),
+              const Divider(height: 30),
+              const Text('Receitas'), _amount(income, size: 22),
+              const SizedBox(height: 12), const Text('Despesas'), _amount(expenses, size: 22),
+            ]))),
+            const SizedBox(height: 18),
+            Text('Movimentações', style: Theme.of(context).textTheme.titleLarge),
+            if (sorted.isEmpty) const Padding(padding: EdgeInsets.symmetric(vertical: 28), child: Text('Nenhuma movimentação neste mês.')),
+            for (final entry in sorted) Card(child: ListTile(
+              title: Text(entry.description, maxLines: 1, overflow: TextOverflow.ellipsis),
+              subtitle: Text('${entry.date.day.toString().padLeft(2, '0')}/${entry.date.month.toString().padLeft(2, '0')}/${entry.date.year}'),
+              trailing: SizedBox(width: 130, child: Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+                Expanded(child: _amount(entry.income ? entry.cents : -entry.cents, size: 15)),
+                PopupMenuButton<String>(onSelected: (action) => action == 'edit' ? _edit(existing: entry) : _delete(entry),
+                  itemBuilder: (_) => const [
+                    PopupMenuItem(value: 'edit', child: Text('Editar')),
+                    PopupMenuItem(value: 'delete', child: Text('Excluir')),
+                  ]),
+              ])),
+            )),
+          ],
+        )),
+        floatingActionButton: FloatingActionButton.extended(onPressed: () => _edit(), icon: const Icon(Icons.add), label: const Text('Adicionar')),
+        bottomNavigationBar: NavigationBar(selectedIndex: tab, onDestinationSelected: (value) => setState(() => tab = value),
+          destinations: const [
+            NavigationDestination(icon: Icon(Icons.dashboard_outlined), label: 'Início'),
+            NavigationDestination(icon: Icon(Icons.receipt_long_outlined), label: 'Transações'),
+          ]),
+      ),
+    );
+  }
+}
