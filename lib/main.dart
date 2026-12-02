@@ -340,8 +340,8 @@ class _FinancaAppState extends State<FinancaApp> {
 
   Future<void> _editInvestment({InvestmentItem? existing}) async {
     final name = TextEditingController(text: existing?.name ?? '');
-    final invested = TextEditingController(text: existing == null ? '' : money(existing.contributed).replaceAll('R\\u0024 ', ''));
-    final current = TextEditingController(text: existing == null ? '' : money(existing.current).replaceAll('R\\u0024 ', ''));
+    final invested = TextEditingController(text: existing == null ? '' : money(existing.contributed).replaceAll('R\u0024 ', ''));
+    final current = TextEditingController(text: existing == null ? '' : money(existing.current).replaceAll('R\u0024 ', ''));
     String type = existing?.type ?? 'CDB';
     String? error;
     final ctx = _navigatorKey.currentContext;
@@ -384,7 +384,7 @@ class _FinancaAppState extends State<FinancaApp> {
               name: name.text.trim(), type: type, contributed: a, current: b));
           }, child: const Text('Salvar investimento')),
         ]))),
-      )),
+      ),
     );
     name.dispose(); invested.dispose(); current.dispose();
     if (!mounted || result == null) return;
