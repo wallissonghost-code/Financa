@@ -587,7 +587,7 @@ class _FinancaAppState extends State<FinancaApp> {
             onSelectionChanged: (v) => update(() { income = v.first; if (!(income ? _incomeCategories : _expenseCategories).contains(category)) category = 'Outros'; })),
           const SizedBox(height: 14),
           DropdownButtonFormField<String>(
-            value: (income ? _incomeCategories : _expenseCategories).contains(category) ? category : 'Outros',
+            initialValue: (income ? _incomeCategories : _expenseCategories).contains(category) ? category : 'Outros',
             isExpanded: true,
             decoration: const InputDecoration(labelText: 'Categoria', border: OutlineInputBorder()),
             items: (income ? _incomeCategories : _expenseCategories)
