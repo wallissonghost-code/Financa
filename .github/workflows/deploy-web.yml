@@ -32,6 +32,20 @@ jobs:
         run: flutter analyze --no-fatal-infos lib
       - name: Build for GitHub Pages
         run: flutter build web --release --base-href "/Financa/"
+      - name: Set iOS web theme and safe area
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('build/web/index.html')
+          html = p.read_text()
+          head = """<meta name="theme-color" content="#0C141A">
+          <meta name="apple-mobile-web-app-capable" content="yes">
+          <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+          <meta name="apple-mobile-web-app-title" content="Finança">
+          <style>html,body{background:#0C141A!important;margin:0;min-height:100%;}</style>"""
+          html = html.replace('<head>', '<head>\n' + head, 1)
+          p.write_text(html)
+          PY
       - uses: actions/upload-pages-artifact@v3
         with:
           path: build/web
