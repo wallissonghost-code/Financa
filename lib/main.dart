@@ -48,12 +48,17 @@ String money(int cents) {
 }
 
 int? parseMoney(String input) {
-  final normalized = input.trim().replaceAll('R\u0024', '').replaceAll(' ', '').replaceAll('.', '').replaceAll(',', '.');
-  if (!RegExp(r'^\d+(\.\d{1,2})?$').hasMatch(normalized)) return null;
-  final parts = normalized.split('.');
-  final units = int.tryParse(parts[0]);
+  var value = input.trim().replaceAll('R\u0024', '').replaceAll(' ', '');
+  if (value.contains(',')) {
+    value = value.replaceAll('.', '').replaceAll(',', '.');
+  } else if (RegExp(r'^\d{1,3}(\.\d{3})+$').hasMatch(value)) {
+    value = value.replaceAll('.', '');
+  }
+  if (!RegExp(r'^\d+(\.\d{1,2})?$').hasMatch(value)) return null;
+  final parts = value.split('.');
+  final units = int.tryParse(parts.first);
   if (units == null || units > 9000000000000) return null;
-  return units * 100 + (parts.length == 2 ? int.parse(parts[1].padRight(2, '0')) : 0);
+  return units * 100 + (parts.length == 2 ? int.parse(parts.last.padRight(2, '0')) : 0);
 }
 
 class FinancaApp extends StatefulWidget {
