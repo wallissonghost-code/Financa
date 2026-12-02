@@ -391,6 +391,8 @@ class _FinancaAppState extends State<FinancaApp> {
     final income = monthly.where((e) => e.income).fold<int>(0, (sum, e) => sum + e.cents);
     final expenses = monthly.where((e) => !e.income).fold<int>(0, (sum, e) => sum + e.cents);
     final sorted = [...monthly]..sort((a, b) => b.date.compareTo(a.date));
+    final pendingInvoices = cards.where((c) => c.nextInvoice != null && c.nextInvoice! > 0).toList();
+    final pendingTotal = pendingInvoices.fold<int>(0, (sum, c) => sum + c.nextInvoice!);
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       navigatorKey: _navigatorKey,
@@ -419,6 +421,38 @@ class _FinancaAppState extends State<FinancaApp> {
               const Text('Receitas', style: TextStyle(color: Color(0xFF37D69B))), _amount(income, size: 22),
               const SizedBox(height: 12), const Text('Despesas', style: TextStyle(color: Color(0xFFFF8D91))), _amount(expenses, size: 22),
             ]))),
+            if (tab == 0 && pendingInvoices.isNotEmpty) ...[
+              const SizedBox(height: 20),
+              const Text('Próximas despesas', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 6),
+              const Text('Faturas previstas, ainda não descontadas do saldo.',
+                style: TextStyle(fontSize: 12, color: Colors.white60)),
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(color: const Color(0xFF18242C),
+                  borderRadius: BorderRadius.circular(16)),
+                child: Column(children: [
+                  for (final card in pendingInvoices) Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 7),
+                    child: Row(children: [
+                      const Icon(Icons.credit_card_outlined, color: Color(0xFF37D69B), size: 20),
+                      const SizedBox(width: 10),
+                      Expanded(child: Text('Fatura ${card.name}', maxLines: 1,
+                        overflow: TextOverflow.ellipsis)),
+                      const SizedBox(width: 8),
+                      SizedBox(width: 125, child: _amount(-card.nextInvoice!, size: 16)),
+                    ]),
+                  ),
+                  const Divider(height: 18),
+                  Row(children: [
+                    const Expanded(child: Text('Total previsto',
+                      style: TextStyle(color: Colors.white70))),
+                    SizedBox(width: 125, child: _amount(pendingTotal, size: 18)),
+                  ]),
+                ]),
+              ),
+            ],
             const SizedBox(height: 18),
             Text('Movimentações', style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w700)),
             if (sorted.isEmpty) const Padding(padding: EdgeInsets.symmetric(vertical: 28), child: Text('Nenhuma movimentação neste mês.')),
