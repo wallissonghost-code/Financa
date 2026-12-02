@@ -123,11 +123,20 @@ class _FinancaAppState extends State<FinancaApp> {
     await prefs.setString('debts_v1', jsonEncode(debts.map((e) => e.toJson()).toList()));
   }
 
+  static const List<String> _bankOptions = [
+    'Nubank', 'C6 Bank', 'Itaú', 'Santander', 'Bradesco',
+    'Banco do Brasil', 'Caixa Econômica Federal', 'Inter',
+    'PicPay', 'Mercado Pago', 'Neon', 'BTG Pactual',
+    'Sicredi', 'Sicoob', 'Banco PAN', 'Will Bank',
+    'PagBank', 'Next', 'Original', 'Safra',
+  ];
+
   Future<void> _editWallet({required bool isCard, FinanceItem? existing}) async {
     final name = TextEditingController(text: existing?.name ?? '');
     final amount = TextEditingController(text: existing == null ? '' : money(existing.cents).replaceAll('R\u0024 ', ''));
     final limit = TextEditingController(text: existing?.limit == null ? '' : money(existing!.limit!).replaceAll('R\u0024 ', ''));
     String? error;
+    String selectedBank = _bankOptions.contains(existing?.name) ? existing!.name : 'Outro banco';
     final navContext = _navigatorKey.currentContext;
     if (navContext == null) return;
     final result = await showDialog<FinanceItem>(context: navContext,
@@ -135,7 +144,27 @@ class _FinancaAppState extends State<FinancaApp> {
         backgroundColor: const Color(0xFF18242C),
         title: Text(isCard ? 'Cartão' : 'Dívida'),
         content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
-          TextField(controller: name, maxLength: 60, decoration: InputDecoration(labelText: isCard ? 'Nome do cartão' : 'Nome da dívida')),
+          if (isCard) ...[
+            DropdownButtonFormField<String>(
+              value: selectedBank,
+              isExpanded: true,
+              decoration: const InputDecoration(labelText: 'Instituição'),
+              items: [..._bankOptions, 'Outro banco'].map((bank) =>
+                DropdownMenuItem(value: bank, child: Text(bank, maxLines: 1, overflow: TextOverflow.ellipsis))).toList(),
+              onChanged: (bank) {
+                if (bank == null) return;
+                update(() {
+                  selectedBank = bank;
+                  if (bank != 'Outro banco') name.text = bank;
+                  else if (_bankOptions.contains(name.text)) name.clear();
+                });
+              },
+            ),
+            const SizedBox(height: 10),
+          ],
+          if (!isCard || selectedBank == 'Outro banco')
+            TextField(controller: name, maxLength: 60,
+              decoration: InputDecoration(labelText: isCard ? 'Nome do banco ou cartão' : 'Nome da dívida')),
           TextField(controller: amount, keyboardType: const TextInputType.numberWithOptions(decimal: true),
             decoration: InputDecoration(labelText: isCard ? 'Valor utilizado (R\u0024)' : 'Saldo devedor (R\u0024)')),
           if (isCard) TextField(controller: limit, keyboardType: const TextInputType.numberWithOptions(decimal: true),
