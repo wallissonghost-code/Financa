@@ -421,6 +421,8 @@ class _FinancaAppState extends State<FinancaApp> {
     final monthly = entries.where((e) => e.date.year == now.year && e.date.month == now.month).toList();
     final income = monthly.where((e) => e.income && !e.planned).fold<int>(0, (sum, e) => sum + e.cents);
     final expenses = monthly.where((e) => !e.income && !e.planned).fold<int>(0, (sum, e) => sum + e.cents);
+    final plannedIncome = monthly.where((e) => e.income && e.planned).fold<int>(0, (sum, e) => sum + e.cents);
+    final plannedExpenses = monthly.where((e) => !e.income && e.planned).fold<int>(0, (sum, e) => sum + e.cents);
     final sorted = [...monthly]..sort((a, b) => b.date.compareTo(a.date));
     final pendingInvoices = cards.where((c) => c.nextInvoice != null && c.nextInvoice! > 0).toList();
     final pendingTotal = pendingInvoices.fold<int>(0, (sum, c) => sum + c.nextInvoice!);
@@ -452,6 +454,33 @@ class _FinancaAppState extends State<FinancaApp> {
               const Text('Receitas', style: TextStyle(color: Color(0xFF37D69B))), _amount(income, size: 22),
               const SizedBox(height: 12), const Text('Despesas', style: TextStyle(color: Color(0xFFFF8D91))), _amount(expenses, size: 22),
             ]))),
+            if (tab == 0) ...[
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(color: const Color(0xFF18242C),
+                  borderRadius: BorderRadius.circular(16)),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  const Text('Planejamento do mês', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 5),
+                  const Text('Inclui lançamentos previstos e próximas faturas, sem alterar o saldo realizado.',
+                    style: TextStyle(fontSize: 12, color: Colors.white60)),
+                  const SizedBox(height: 12),
+                  Row(children: [
+                    const Expanded(child: Text('Receitas previstas', style: TextStyle(color: Color(0xFF37D69B)))),
+                    SizedBox(width: 130, child: _amount(plannedIncome, size: 17)),
+                  ]),
+                  const SizedBox(height: 8),
+                  Row(children: [
+                    const Expanded(child: Text('Despesas previstas', style: TextStyle(color: Color(0xFFFF8D91)))),
+                    SizedBox(width: 130, child: _amount(plannedExpenses + pendingTotal, size: 17)),
+                  ]),
+                  const Divider(height: 24),
+                  const Text('Saldo projetado', style: TextStyle(color: Colors.white70)),
+                  _amount(income - expenses + plannedIncome - plannedExpenses - pendingTotal, size: 29),
+                ]),
+              ),
+            ],
             if (tab == 0 && pendingInvoices.isNotEmpty) ...[
               const SizedBox(height: 20),
               const Text('Próximas despesas', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
