@@ -12,6 +12,8 @@ class TransactionEntry {
   final String description;
   final int cents;
   final bool income;
+  final String category;
+  final bool planned;
   final DateTime date;
 
   const TransactionEntry({
@@ -19,6 +21,8 @@ class TransactionEntry {
     required this.description,
     required this.cents,
     required this.income,
+    this.category = 'Outros',
+    this.planned = false,
     required this.date,
   });
 
@@ -27,6 +31,8 @@ class TransactionEntry {
     'description': description,
     'cents': cents,
     'income': income,
+    'category': category,
+    'planned': planned,
     'date': date.toIso8601String(),
   };
 
@@ -35,6 +41,8 @@ class TransactionEntry {
     description: json['description'] as String,
     cents: json['cents'] as int,
     income: json['income'] as bool,
+    category: json['category'] as String? ?? 'Outros',
+    planned: json['planned'] as bool? ?? false,
     date: DateTime.parse(json['date'] as String),
   );
 }
@@ -310,10 +318,15 @@ class _FinancaAppState extends State<FinancaApp> {
     await prefs.setBool('hidden_v1', hidden);
   }
 
+  static const _incomeCategories = ['Salário', 'Renda extra', 'Férias', '13º salário', 'Bônus', 'Reembolso', 'Outros'];
+  static const _expenseCategories = ['Alimentação', 'Moradia', 'Contas', 'Transporte', 'Saúde', 'Compras', 'Lazer', 'Outros'];
+
   Future<void> _edit({TransactionEntry? existing}) async {
     final name = TextEditingController(text: existing?.description ?? '');
     final amount = TextEditingController(text: existing == null ? '' : money(existing.cents).replaceAll('R\u0024 ', ''));
     bool income = existing?.income ?? false;
+    String category = existing?.category ?? 'Outros';
+    bool planned = existing?.planned ?? false;
     String? error;
     final navigatorContext = _navigatorKey.currentContext;
     if (navigatorContext == null) return;
@@ -335,7 +348,24 @@ class _FinancaAppState extends State<FinancaApp> {
               ButtonSegment(value: true, label: Text('Receita')),
             ],
             selected: {income},
-            onSelectionChanged: (v) => update(() => income = v.first)),
+            onSelectionChanged: (v) => update(() { income = v.first; if (!(income ? _incomeCategories : _expenseCategories).contains(category)) category = 'Outros'; })),
+          const SizedBox(height: 14),
+          DropdownButtonFormField<String>(
+            value: (income ? _incomeCategories : _expenseCategories).contains(category) ? category : 'Outros',
+            isExpanded: true,
+            decoration: const InputDecoration(labelText: 'Categoria', border: OutlineInputBorder()),
+            items: (income ? _incomeCategories : _expenseCategories)
+              .map((item) => DropdownMenuItem(value: item, child: Text(item))).toList(),
+            onChanged: (value) { if (value != null) update(() => category = value); },
+          ),
+          const SizedBox(height: 12),
+          SwitchListTile.adaptive(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Lançamento futuro'),
+            subtitle: const Text('Não contabilizar no saldo até ser confirmado'),
+            value: planned,
+            onChanged: (value) => update(() => planned = value),
+          ),
           const SizedBox(height: 14),
           TextField(controller: name, maxLength: 80,
             decoration: const InputDecoration(labelText: 'Descrição', border: OutlineInputBorder())),
@@ -356,6 +386,7 @@ class _FinancaAppState extends State<FinancaApp> {
               Navigator.of(sheetContext).pop(TransactionEntry(
                 id: existing?.id ?? DateTime.now().microsecondsSinceEpoch.toString(),
                 description: name.text.trim(), cents: cents, income: income,
+                category: category, planned: planned,
                 date: existing?.date ?? DateTime.now()));
             },
             child: const Padding(padding: EdgeInsets.all(12), child: Text('Salvar transação'))),
