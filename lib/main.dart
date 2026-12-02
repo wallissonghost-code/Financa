@@ -81,6 +81,20 @@ class FinanceItem {
     cents: (j['cents'] as num).toInt(), limit: (j['limit'] as num?)?.toInt(), nextInvoice: (j['nextInvoice'] as num?)?.toInt());
 }
 
+class InvestmentItem {
+  final String id, name, type;
+  final int contributed, current;
+  const InvestmentItem({required this.id, required this.name, required this.type,
+    required this.contributed, required this.current});
+  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'type': type,
+    'contributed': contributed, 'current': current};
+  factory InvestmentItem.fromJson(Map<String, dynamic> j) => InvestmentItem(
+    id: j['id'] as String, name: j['name'] as String,
+    type: j['type'] as String? ?? 'Outros',
+    contributed: (j['contributed'] as num).toInt(),
+    current: (j['current'] as num).toInt());
+}
+
 class FinancaApp extends StatefulWidget {
   const FinancaApp({super.key});
   @override
@@ -91,6 +105,7 @@ class _FinancaAppState extends State<FinancaApp> {
   final List<TransactionEntry> entries = [];
   final List<FinanceItem> cards = [];
   final List<FinanceItem> debts = [];
+  final List<InvestmentItem> investments = [];
   bool hidden = true;
   bool loaded = false;
   int tab = 0;
@@ -114,6 +129,10 @@ class _FinancaAppState extends State<FinancaApp> {
       cards.addAll((jsonDecode(prefs.getString('cards_v1') ?? '[]') as List).map((e) => FinanceItem.fromJson(Map<String, dynamic>.from(e as Map))));
       debts.addAll((jsonDecode(prefs.getString('debts_v1') ?? '[]') as List).map((e) => FinanceItem.fromJson(Map<String, dynamic>.from(e as Map))));
     } catch (_) { /* Preserve existing storage on read failure. */ }
+    try {
+      investments.addAll((jsonDecode(prefs.getString('investments_v1') ?? '[]') as List)
+        .map((e) => InvestmentItem.fromJson(Map<String, dynamic>.from(e as Map))));
+    } catch (_) { /* Preserve unreadable data. */ }
     if (!mounted) return;
     setState(() {
       hidden = prefs.getBool('hidden_v1') ?? true;
@@ -312,6 +331,146 @@ class _FinancaAppState extends State<FinancaApp> {
     _walletSection('Dívidas', debts, false),
   ]);
 
+  static const _investmentTypes = ['CDB', 'Tesouro Direto', 'Ações', 'FIIs', 'Criptomoedas', 'Fundos', 'Poupança', 'Outros'];
+
+  Future<void> _saveInvestments() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('investments_v1', jsonEncode(investments.map((e) => e.toJson()).toList()));
+  }
+
+  Future<void> _editInvestment({InvestmentItem? existing}) async {
+    final name = TextEditingController(text: existing?.name ?? '');
+    final invested = TextEditingController(text: existing == null ? '' : money(existing.contributed).replaceAll('R\\u0024 ', ''));
+    final current = TextEditingController(text: existing == null ? '' : money(existing.current).replaceAll('R\\u0024 ', ''));
+    String type = existing?.type ?? 'CDB';
+    String? error;
+    final ctx = _navigatorKey.currentContext;
+    if (ctx == null) return;
+    final result = await showModalBottomSheet<InvestmentItem>(
+      context: ctx, isScrollControlled: true, useSafeArea: true,
+      backgroundColor: const Color(0xFF18242C),
+      builder: (sheet) => StatefulBuilder(builder: (context, update) => Padding(
+        padding: EdgeInsets.fromLTRB(20, 20, 20, MediaQuery.viewInsetsOf(sheet).bottom + 24),
+        child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text(existing == null ? 'Novo investimento' : 'Editar investimento',
+            style: const TextStyle(fontSize: 21, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 16),
+          DropdownButtonFormField<String>(value: _investmentTypes.contains(type) ? type : 'Outros',
+            isExpanded: true, decoration: const InputDecoration(labelText: 'Tipo de investimento'),
+            items: _investmentTypes.map((v) => DropdownMenuItem(value: v, child: Text(v))).toList(),
+            onChanged: (v) { if (v != null) update(() => type = v); }),
+          const SizedBox(height: 12),
+          TextField(controller: name, maxLength: 70,
+            decoration: const InputDecoration(labelText: 'Nome / instituição')),
+          TextField(controller: invested, keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: const InputDecoration(labelText: 'Total aportado (R\u0024)')),
+          TextField(controller: current, keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: const InputDecoration(labelText: 'Valor atual (R\u0024)')),
+          const SizedBox(height: 8),
+          const Text('Aporte é patrimônio transferido, não receita nem despesa.',
+            style: TextStyle(color: Colors.white60, fontSize: 12)),
+          if (error != null) Text(error!, style: const TextStyle(color: Color(0xFFFF8D91))),
+          const SizedBox(height: 16),
+          FilledButton(onPressed: () {
+            final a = parseMoney(invested.text);
+            final b = parseMoney(current.text);
+            if (name.text.trim().isEmpty || a == null || b == null) {
+              update(() => error = 'Preencha nome e valores válidos.');
+              return;
+            }
+            Navigator.pop(sheet, InvestmentItem(
+              id: existing?.id ?? DateTime.now().microsecondsSinceEpoch.toString(),
+              name: name.text.trim(), type: type, contributed: a, current: b));
+          }, child: const Text('Salvar investimento')),
+        ]))),
+      )),
+    );
+    name.dispose(); invested.dispose(); current.dispose();
+    if (!mounted || result == null) return;
+    setState(() {
+      investments.removeWhere((e) => e.id == result.id);
+      investments.add(result);
+    });
+    await _saveInvestments();
+  }
+
+  Future<void> _removeInvestment(InvestmentItem item) async {
+    final ctx = _navigatorKey.currentContext;
+    if (ctx == null) return;
+    final confirm = await showDialog<bool>(context: ctx, builder: (dialog) => AlertDialog(
+      title: const Text('Excluir investimento?'),
+      content: Text(item.name),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('Cancelar')),
+        TextButton(onPressed: () => Navigator.pop(dialog, true), child: const Text('Excluir')),
+      ],
+    ));
+    if (confirm != true || !mounted) return;
+    setState(() => investments.removeWhere((e) => e.id == item.id));
+    await _saveInvestments();
+  }
+
+  Widget _investmentsView() {
+    final total = investments.fold<int>(0, (sum, e) => sum + e.current);
+    final principal = investments.fold<int>(0, (sum, e) => sum + e.contributed);
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [
+        const Expanded(child: Text('Investimentos', style: TextStyle(fontSize: 23, fontWeight: FontWeight.bold))),
+        IconButton(tooltip: 'Adicionar investimento', onPressed: () => _editInvestment(),
+          icon: const Icon(Icons.add_circle_outline)),
+      ]),
+      const SizedBox(height: 14),
+      Container(padding: const EdgeInsets.all(18),
+        decoration: BoxDecoration(color: const Color(0xFF18242C), borderRadius: BorderRadius.circular(18)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('Patrimônio investido', style: TextStyle(color: Colors.white70)),
+          const SizedBox(height: 8),
+          _amount(total, size: 32),
+          const Divider(height: 28),
+          Row(children: [
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('Total aportado', style: TextStyle(color: Colors.white60, fontSize: 12)),
+              _amount(principal, size: 18),
+            ])),
+            const SizedBox(width: 12),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('Variação acumulada', style: TextStyle(color: Colors.white60, fontSize: 12)),
+              _amount(total - principal, size: 18),
+            ])),
+          ]),
+        ]),
+      ),
+      const SizedBox(height: 10),
+      const Text('Valores informados manualmente, separados do saldo disponível.',
+        style: TextStyle(fontSize: 12, color: Colors.white60)),
+      const SizedBox(height: 20),
+      if (investments.isEmpty)
+        const Text('Adicione seu primeiro investimento.', style: TextStyle(color: Colors.white70)),
+      for (final item in investments)
+        Container(margin: const EdgeInsets.only(bottom: 10), padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(color: const Color(0xFF18242C), borderRadius: BorderRadius.circular(16)),
+          child: Row(children: [
+            const Icon(Icons.trending_up, color: Color(0xFF37D69B)),
+            const SizedBox(width: 12),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(item.name, maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontWeight: FontWeight.w700)),
+              Text(item.type, style: const TextStyle(color: Colors.white60, fontSize: 12)),
+            ])),
+            const SizedBox(width: 8),
+            SizedBox(width: 115, child: _amount(item.current, size: 17)),
+            PopupMenuButton<String>(onSelected: (v) => v == 'edit'
+              ? _editInvestment(existing: item) : _removeInvestment(item),
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: 'edit', child: Text('Editar')),
+                PopupMenuItem(value: 'delete', child: Text('Excluir')),
+              ]),
+          ]),
+        ),
+    ]);
+  }
+
   Future<void> _togglePrivacy() async {
     setState(() => hidden = !hidden);
     final prefs = await SharedPreferences.getInstance();
@@ -436,7 +595,7 @@ class _FinancaAppState extends State<FinancaApp> {
       home: Scaffold(
         resizeToAvoidBottomInset: true,
         appBar: AppBar(backgroundColor: const Color(0xFF0C141A), title: const Text('Finança', style: TextStyle(fontWeight: FontWeight.w700, color: Colors.white)), actions: [
-          if (tab != 2) IconButton(tooltip: 'Adicionar transação', onPressed: () => _edit(), icon: const Icon(Icons.add_circle_outline)),
+          if (tab != 2 && tab != 3) IconButton(tooltip: 'Adicionar transação', onPressed: () => _edit(), icon: const Icon(Icons.add_circle_outline)),
           IconButton(tooltip: hidden ? 'Mostrar valores' : 'Ocultar valores',
             onPressed: _togglePrivacy, icon: Icon(hidden ? Icons.visibility_off_outlined : Icons.visibility_outlined)),
         ]),
@@ -445,7 +604,8 @@ class _FinancaAppState extends State<FinancaApp> {
           padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
           children: [
             if (tab == 2) _walletView(),
-            if (tab != 2) ...[
+            if (tab == 3) _investmentsView(),
+            if (tab < 2) ...[
             Text(tab == 0 ? 'Resumo do mês' : 'Transações', style: const TextStyle(color: Colors.white, fontSize: 23, fontWeight: FontWeight.w700)),
             const SizedBox(height: 18),
             Card(color: const Color(0xFF18242C), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)), child: Padding(padding: const EdgeInsets.all(20), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -536,6 +696,7 @@ class _FinancaAppState extends State<FinancaApp> {
             NavigationDestination(icon: Icon(Icons.dashboard_outlined), label: 'Início'),
             NavigationDestination(icon: Icon(Icons.receipt_long_outlined), label: 'Transações'),
             NavigationDestination(icon: Icon(Icons.account_balance_wallet_outlined), label: 'Carteira'),
+            NavigationDestination(icon: Icon(Icons.trending_up_outlined), label: 'Investir'),
           ]),
       ),
     );
