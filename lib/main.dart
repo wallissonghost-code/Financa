@@ -1,9 +1,21 @@
 import 'dart:convert';
+import 'dart:async';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await Firebase.initializeApp(options: const FirebaseOptions(
+    apiKey: 'AIzaSyChvqce3WYup2JC1Stt-OyqiXBYSsVIFp8',
+    authDomain: 'financa-15309.firebaseapp.com',
+    projectId: 'financa-15309',
+    storageBucket: 'financa-15309.firebasestorage.app',
+    messagingSenderId: '945840931383',
+    appId: '1:945840931383:web:4e7f6306135bbf5df135b2',
+  ));
   runApp(const FinancaApp());
 }
 
@@ -108,13 +120,75 @@ class _FinancaAppState extends State<FinancaApp> {
   final List<InvestmentItem> investments = [];
   bool hidden = true;
   bool loaded = false;
+  bool authReady = false;
+  User? signedIn;
+  String? cloudError;
+  StreamSubscription<User?>? _authSubscription;
   int tab = 0;
   final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
 
   @override
   void initState() {
     super.initState();
-    _load();
+    _authSubscription = FirebaseAuth.instance.authStateChanges().listen((user) async {
+      if (!mounted) return;
+      setState(() { signedIn = user; authReady = true; loaded = false; cloudError = null; });
+      entries.clear(); cards.clear(); debts.clear(); investments.clear();
+      if (user != null) await _loadCloud(user.uid);
+    });
+  }
+
+  @override
+  void dispose() {
+    _authSubscription?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _signIn() async {
+    try {
+      setState(() => cloudError = null);
+      await FirebaseAuth.instance.signInWithPopup(GoogleAuthProvider());
+    } catch (_) {
+      if (mounted) setState(() => cloudError = 'Não foi possível entrar. Confira os domínios autorizados no Firebase.');
+    }
+  }
+
+  Future<void> _loadCloud(String uid) async {
+    try {
+      final doc = await FirebaseFirestore.instance.collection('users').doc(uid).get();
+      if (!mounted || FirebaseAuth.instance.currentUser?.uid != uid) return;
+      final data = doc.data() ?? <String, dynamic>{};
+      setState(() {
+        entries.addAll(((data['transactions'] as List?) ?? []).map(
+          (e) => TransactionEntry.fromJson(Map<String, dynamic>.from(e as Map))));
+        cards.addAll(((data['cards'] as List?) ?? []).map(
+          (e) => FinanceItem.fromJson(Map<String, dynamic>.from(e as Map))));
+        debts.addAll(((data['debts'] as List?) ?? []).map(
+          (e) => FinanceItem.fromJson(Map<String, dynamic>.from(e as Map))));
+        investments.addAll(((data['investments'] as List?) ?? []).map(
+          (e) => InvestmentItem.fromJson(Map<String, dynamic>.from(e as Map))));
+        loaded = true;
+      });
+    } catch (_) {
+      if (mounted) setState(() { cloudError = 'Falha ao carregar. Confira as regras do Firestore.'; loaded = false; });
+    }
+  }
+
+  Future<void> _syncCloud() async {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null || !loaded) return;
+    try {
+      await FirebaseFirestore.instance.collection('users').doc(uid).set({
+        'transactions': entries.map((e) => e.toJson()).toList(),
+        'cards': cards.map((e) => e.toJson()).toList(),
+        'debts': debts.map((e) => e.toJson()).toList(),
+        'investments': investments.map((e) => e.toJson()).toList(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+      if (mounted && cloudError != null) setState(() => cloudError = null);
+    } catch (_) {
+      if (mounted) setState(() => cloudError = 'Não foi possível sincronizar. Confira sua conexão.');
+    }
   }
 
   Future<void> _load() async {
@@ -143,12 +217,14 @@ class _FinancaAppState extends State<FinancaApp> {
   Future<void> _save() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('transactions_v1', jsonEncode(entries.map((e) => e.toJson()).toList()));
+    await _syncCloud();
   }
 
   Future<void> _saveWallet() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('cards_v1', jsonEncode(cards.map((e) => e.toJson()).toList()));
     await prefs.setString('debts_v1', jsonEncode(debts.map((e) => e.toJson()).toList()));
+    await _syncCloud();
   }
 
   static const List<String> _bankOptions = [
@@ -336,6 +412,7 @@ class _FinancaAppState extends State<FinancaApp> {
   Future<void> _saveInvestments() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('investments_v1', jsonEncode(investments.map((e) => e.toJson()).toList()));
+    await _syncCloud();
   }
 
   Future<void> _editInvestment({InvestmentItem? existing}) async {
@@ -595,14 +672,36 @@ class _FinancaAppState extends State<FinancaApp> {
       home: Scaffold(
         resizeToAvoidBottomInset: true,
         appBar: AppBar(backgroundColor: const Color(0xFF0C141A), title: const Text('Finança', style: TextStyle(fontWeight: FontWeight.w700, color: Colors.white)), actions: [
-          if (tab != 2 && tab != 3) IconButton(tooltip: 'Adicionar transação', onPressed: () => _edit(), icon: const Icon(Icons.add_circle_outline)),
-          IconButton(tooltip: hidden ? 'Mostrar valores' : 'Ocultar valores',
+          if (signedIn != null) IconButton(tooltip: 'Sair da conta', onPressed: () => FirebaseAuth.instance.signOut(), icon: const Icon(Icons.logout_outlined)),
+          if (signedIn != null && tab != 2 && tab != 3) IconButton(tooltip: 'Adicionar transação', onPressed: () => _edit(), icon: const Icon(Icons.add_circle_outline)),
+          if (signedIn != null) IconButton(tooltip: hidden ? 'Mostrar valores' : 'Ocultar valores',
             onPressed: _togglePrivacy, icon: Icon(hidden ? Icons.visibility_off_outlined : Icons.visibility_outlined)),
         ]),
-        body: !loaded ? const Center(child: CircularProgressIndicator()) : SafeArea(child: ListView(
+        body: !authReady ? const Center(child: CircularProgressIndicator())
+          : signedIn == null ? Center(child: Padding(
+              padding: const EdgeInsets.all(28),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                const Icon(Icons.account_balance_wallet_outlined, size: 52, color: Color(0xFF37D69B)),
+                const SizedBox(height: 18),
+                const Text('Suas finanças, sempre salvas', style: TextStyle(fontSize: 23, fontWeight: FontWeight.bold), textAlign: TextAlign.center),
+                const SizedBox(height: 10),
+                const Text('Entre com Google para acessar seus dados em qualquer dispositivo.', textAlign: TextAlign.center),
+                const SizedBox(height: 22),
+                FilledButton.icon(onPressed: _signIn, icon: const Icon(Icons.login), label: const Text('Entrar com Google')),
+                if (cloudError != null) Padding(padding: const EdgeInsets.only(top: 16), child: Text(cloudError!, textAlign: TextAlign.center, style: const TextStyle(color: Colors.orangeAccent))),
+              ]),
+            ))
+          : !loaded ? Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+              if (cloudError != null) ...[
+                Padding(padding: const EdgeInsets.all(24), child: Text(cloudError!, textAlign: TextAlign.center)),
+                FilledButton(onPressed: () => _loadCloud(signedIn!.uid), child: const Text('Tentar novamente')),
+              ] else const CircularProgressIndicator(),
+            ]))
+          : SafeArea(child: ListView(
           physics: const ClampingScrollPhysics(),
           padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
           children: [
+            if (cloudError != null) Padding(padding: const EdgeInsets.only(bottom: 12), child: Text(cloudError!, style: const TextStyle(color: Colors.orangeAccent))),
             if (tab == 2) _walletView(),
             if (tab == 3) _investmentsView(),
             if (tab < 2) ...[
@@ -691,7 +790,7 @@ class _FinancaAppState extends State<FinancaApp> {
             ],
           ],
         )),
-        bottomNavigationBar: NavigationBar(backgroundColor: const Color(0xFF152128), selectedIndex: tab, onDestinationSelected: (value) => setState(() => tab = value),
+        bottomNavigationBar: signedIn == null ? null : NavigationBar(backgroundColor: const Color(0xFF152128), selectedIndex: tab, onDestinationSelected: (value) => setState(() => tab = value),
           destinations: const [
             NavigationDestination(icon: Icon(Icons.dashboard_outlined), label: 'Início'),
             NavigationDestination(icon: Icon(Icons.receipt_long_outlined), label: 'Transações'),
