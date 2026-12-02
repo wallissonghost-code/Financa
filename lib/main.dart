@@ -419,8 +419,8 @@ class _FinancaAppState extends State<FinancaApp> {
   Widget build(BuildContext context) {
     final now = DateTime.now();
     final monthly = entries.where((e) => e.date.year == now.year && e.date.month == now.month).toList();
-    final income = monthly.where((e) => e.income).fold<int>(0, (sum, e) => sum + e.cents);
-    final expenses = monthly.where((e) => !e.income).fold<int>(0, (sum, e) => sum + e.cents);
+    final income = monthly.where((e) => e.income && !e.planned).fold<int>(0, (sum, e) => sum + e.cents);
+    final expenses = monthly.where((e) => !e.income && !e.planned).fold<int>(0, (sum, e) => sum + e.cents);
     final sorted = [...monthly]..sort((a, b) => b.date.compareTo(a.date));
     final pendingInvoices = cards.where((c) => c.nextInvoice != null && c.nextInvoice! > 0).toList();
     final pendingTotal = pendingInvoices.fold<int>(0, (sum, c) => sum + c.nextInvoice!);
@@ -489,7 +489,7 @@ class _FinancaAppState extends State<FinancaApp> {
             if (sorted.isEmpty) const Padding(padding: EdgeInsets.symmetric(vertical: 28), child: Text('Nenhuma movimentação neste mês.')),
             for (final entry in sorted) Card(color: const Color(0xFF18242C), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)), child: ListTile(
               title: Text(entry.description, maxLines: 2, overflow: TextOverflow.ellipsis),
-              subtitle: Text('${entry.date.day.toString().padLeft(2, '0')}/${entry.date.month.toString().padLeft(2, '0')}/${entry.date.year}'),
+              subtitle: Text('${entry.category} • ${entry.planned ? 'Previsto • ' : ''}${entry.date.day.toString().padLeft(2, '0')}/${entry.date.month.toString().padLeft(2, '0')}/${entry.date.year}', maxLines: 2, overflow: TextOverflow.ellipsis),
               trailing: SizedBox(width: 130, child: Row(mainAxisAlignment: MainAxisAlignment.end, children: [
                 Expanded(child: _amount(entry.income ? entry.cents : -entry.cents, size: 15)),
                 PopupMenuButton<String>(onSelected: (action) => action == 'edit' ? _edit(existing: entry) : _delete(entry),
