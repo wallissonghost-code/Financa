@@ -197,12 +197,13 @@ class _FinancaAppState extends State<FinancaApp> {
       home: Scaffold(
         resizeToAvoidBottomInset: true,
         appBar: AppBar(backgroundColor: const Color(0xFF0C141A), title: const Text('Finança', style: TextStyle(fontWeight: FontWeight.w700, color: Colors.white)), actions: [
+          IconButton(tooltip: 'Adicionar transação', onPressed: () => _edit(), icon: const Icon(Icons.add_circle_outline)),
           IconButton(tooltip: hidden ? 'Mostrar valores' : 'Ocultar valores',
             onPressed: _togglePrivacy, icon: Icon(hidden ? Icons.visibility_off_outlined : Icons.visibility_outlined)),
         ]),
         body: !loaded ? const Center(child: CircularProgressIndicator()) : SafeArea(child: ListView(
           physics: const ClampingScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(20, 20, 20, 110),
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
           children: [
             Text(tab == 0 ? 'Resumo do mês' : 'Transações', style: const TextStyle(color: Colors.white, fontSize: 23, fontWeight: FontWeight.w700)),
             const SizedBox(height: 18),
@@ -216,7 +217,7 @@ class _FinancaAppState extends State<FinancaApp> {
             Text('Movimentações', style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w700)),
             if (sorted.isEmpty) const Padding(padding: EdgeInsets.symmetric(vertical: 28), child: Text('Nenhuma movimentação neste mês.')),
             for (final entry in sorted) Card(color: const Color(0xFF18242C), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)), child: ListTile(
-              title: Text(entry.description, maxLines: 1, overflow: TextOverflow.ellipsis),
+              title: Text(entry.description, maxLines: 2, overflow: TextOverflow.ellipsis),
               subtitle: Text('${entry.date.day.toString().padLeft(2, '0')}/${entry.date.month.toString().padLeft(2, '0')}/${entry.date.year}'),
               trailing: SizedBox(width: 130, child: Row(mainAxisAlignment: MainAxisAlignment.end, children: [
                 Expanded(child: _amount(entry.income ? entry.cents : -entry.cents, size: 15)),
@@ -229,7 +230,6 @@ class _FinancaAppState extends State<FinancaApp> {
             )),
           ],
         )),
-        floatingActionButton: FloatingActionButton.extended(backgroundColor: const Color(0xFF37D69B), foregroundColor: const Color(0xFF081612), onPressed: () => _edit(), icon: const Icon(Icons.add), label: const Text('Adicionar')),
         bottomNavigationBar: NavigationBar(backgroundColor: const Color(0xFF152128), selectedIndex: tab, onDestinationSelected: (value) => setState(() => tab = value),
           destinations: const [
             NavigationDestination(icon: Icon(Icons.dashboard_outlined), label: 'Início'),
