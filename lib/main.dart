@@ -784,8 +784,8 @@ class _FinancaAppState extends State<FinancaApp> {
     final plannedIncome = monthly.where((e) => e.income && e.planned).fold<int>(0, (total, e) => total + e.cents);
     final plannedExpenses = monthly.where((e) => !e.income && e.planned).fold<int>(0, (total, e) => total + e.cents);
     final sorted = [...monthly]..sort((a, b) => b.date.compareTo(a.date));
-    final pendingInvoices = cards.where((c) => c.nextInvoice != null && c.nextInvoice! > 0).toList();
-    final pendingTotal = pendingInvoices.fold<int>(0, (total, c) => total + c.nextInvoice!);
+    final pendingInvoices = cards.where((c) => _invoiceFor(c, now) > 0).toList();
+    final pendingTotal = pendingInvoices.fold<int>(0, (total, c) => total + _invoiceFor(c, now));
     final availableAfterCommitments = income - expenses + plannedIncome - plannedExpenses - pendingTotal;
     return MaterialApp(
       debugShowCheckedModeBanner: false,
@@ -892,7 +892,7 @@ class _FinancaAppState extends State<FinancaApp> {
                       Expanded(child: Text('Fatura ${card.name}', maxLines: 1,
                         overflow: TextOverflow.ellipsis)),
                       const SizedBox(width: 8),
-                      SizedBox(width: 125, child: _amount(-card.nextInvoice!, size: 16)),
+                      SizedBox(width: 125, child: _amount(-_invoiceFor(card, now), size: 16)),
                     ]),
                   ),
                   const Divider(height: 18),
