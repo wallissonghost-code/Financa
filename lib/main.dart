@@ -127,6 +127,21 @@ class InvestmentItem {
     current: (j['current'] as num).toInt());
 }
 
+class PlannedContribution {
+  final String id, name;
+  final int cents;
+  final DateTime date;
+  final bool completed;
+  const PlannedContribution({required this.id, required this.name, required this.cents,
+    required this.date, this.completed = false});
+  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'cents': cents,
+    'date': date.toIso8601String(), 'completed': completed};
+  factory PlannedContribution.fromJson(Map<String, dynamic> j) => PlannedContribution(
+    id: j['id'] as String, name: j['name'] as String,
+    cents: (j['cents'] as num).toInt(), date: DateTime.parse(j['date'] as String),
+    completed: j['completed'] == true);
+}
+
 class FinancaApp extends StatefulWidget {
   const FinancaApp({super.key});
   @override
@@ -139,6 +154,7 @@ class _FinancaAppState extends State<FinancaApp> {
   final List<FinanceItem> debts = [];
   final List<InvestmentItem> investments = [];
   final List<CardInstallment> installments = [];
+  final List<PlannedContribution> plannedContributions = [];
   bool hidden = true;
   bool loaded = false;
   bool authReady = false;
@@ -154,7 +170,7 @@ class _FinancaAppState extends State<FinancaApp> {
     _authSubscription = FirebaseAuth.instance.authStateChanges().listen((user) async {
       if (!mounted) return;
       setState(() { signedIn = user; authReady = true; loaded = false; cloudError = null; });
-      entries.clear(); cards.clear(); debts.clear(); investments.clear(); installments.clear();
+      entries.clear(); cards.clear(); debts.clear(); investments.clear(); installments.clear(); plannedContributions.clear();
       if (user != null) await _loadCloud(user.uid);
     });
   }
@@ -190,6 +206,8 @@ class _FinancaAppState extends State<FinancaApp> {
           (e) => CardInstallment.fromJson(Map<String, dynamic>.from(e as Map))));
         investments.addAll(((data['investments'] as List?) ?? []).map(
           (e) => InvestmentItem.fromJson(Map<String, dynamic>.from(e as Map))));
+        plannedContributions.addAll(((data['plannedContributions'] as List?) ?? []).map(
+          (e) => PlannedContribution.fromJson(Map<String, dynamic>.from(e as Map))));
         loaded = true;
       });
     } catch (_) {
@@ -207,6 +225,7 @@ class _FinancaAppState extends State<FinancaApp> {
         'debts': debts.map((e) => e.toJson()).toList(),
         'investments': investments.map((e) => e.toJson()).toList(),
         'installments': installments.map((e) => e.toJson()).toList(),
+        'plannedContributions': plannedContributions.map((e) => e.toJson()).toList(),
         'updatedAt': FieldValue.serverTimestamp(),
       });
       if (mounted && cloudError != null) setState(() => cloudError = null);
@@ -612,6 +631,81 @@ class _FinancaAppState extends State<FinancaApp> {
     await _saveInvestments();
   }
 
+  Future<void> _savePlannedContributions() async {
+    await _syncCloud();
+  }
+
+  Future<void> _addPlannedContribution() async {
+    final name = TextEditingController(text: 'Aporte');
+    final amount = TextEditingController();
+    DateTime date = DateTime.now();
+    String? error;
+    final ctx = _navigatorKey.currentContext;
+    if (ctx == null) return;
+    final result = await showDialog<PlannedContribution>(context: ctx,
+      builder: (dialog) => StatefulBuilder(builder: (context, update) => AlertDialog(
+        title: const Text('Planejar aporte'),
+        content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(controller: name, decoration: const InputDecoration(labelText: 'Nome do investimento')),
+          TextField(controller: amount, keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: const InputDecoration(labelText: 'Valor a reservar (R\u0024)')),
+          ListTile(contentPadding: EdgeInsets.zero, title: const Text('Data planejada'),
+            subtitle: Text('${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}/${date.year}'),
+            trailing: const Icon(Icons.calendar_today_outlined),
+            onTap: () async {
+              final picked = await showDatePicker(context: dialog, initialDate: date,
+                firstDate: DateTime(2020), lastDate: DateTime(2100));
+              if (picked != null) update(() => date = picked);
+            }),
+          if (error != null) Text(error!, style: const TextStyle(color: Colors.redAccent)),
+        ])),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('Cancelar')),
+          FilledButton(onPressed: () {
+            final cents = parseMoney(amount.text);
+            if (name.text.trim().isEmpty || cents == null || cents <= 0) {
+              update(() => error = 'Informe um nome e um valor maior que zero.');
+              return;
+            }
+            Navigator.pop(dialog, PlannedContribution(
+              id: DateTime.now().microsecondsSinceEpoch.toString(), name: name.text.trim(),
+              cents: cents, date: date));
+          }, child: const Text('Reservar')),
+        ],
+      )));
+    if (result == null || !mounted) return;
+    setState(() => plannedContributions.add(result));
+    await _savePlannedContributions();
+  }
+
+  Future<void> _completePlannedContribution(PlannedContribution item) async {
+    if (item.completed) return;
+    setState(() {
+      final index = plannedContributions.indexWhere((e) => e.id == item.id);
+      if (index < 0) return;
+      plannedContributions[index] = PlannedContribution(
+        id: item.id, name: item.name, cents: item.cents, date: item.date, completed: true);
+      final investmentIndex = investments.indexWhere((e) => e.name == item.name);
+      if (investmentIndex >= 0) {
+        final previous = investments[investmentIndex];
+        investments[investmentIndex] = InvestmentItem(
+          id: previous.id, name: previous.name, type: previous.type,
+          contributed: previous.contributed + item.cents,
+          current: previous.current + item.cents);
+      } else {
+        investments.add(InvestmentItem(id: 'aporte-${item.id}', name: item.name,
+          type: 'Outros', contributed: item.cents, current: item.cents));
+      }
+    });
+    await _saveInvestments();
+  }
+
+  Future<void> _deletePlannedContribution(PlannedContribution item) async {
+    if (item.completed) return;
+    setState(() => plannedContributions.removeWhere((e) => e.id == item.id));
+    await _savePlannedContributions();
+  }
+
   Widget _investmentsView() {
     final total = investments.fold<int>(0, (total, e) => total + e.current);
     final principal = investments.fold<int>(0, (total, e) => total + e.contributed);
@@ -621,6 +715,26 @@ class _FinancaAppState extends State<FinancaApp> {
         IconButton(tooltip: 'Adicionar investimento', onPressed: () => _editInvestment(),
           icon: const Icon(Icons.add_circle_outline)),
       ]),
+      const SizedBox(height: 14),
+      FilledButton.icon(onPressed: _addPlannedContribution,
+        icon: const Icon(Icons.event_note_outlined), label: const Text('Planejar aporte futuro')),
+      const SizedBox(height: 12),
+      for (final plan in plannedContributions) Card(
+        color: const Color(0xFF18242C), child: Padding(
+          padding: const EdgeInsets.all(12), child: Row(children: [
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(plan.name, style: const TextStyle(fontWeight: FontWeight.w600)),
+              Text(plan.completed ? 'Aporte realizado' : 'Reservado • ${plan.date.day}/${plan.date.month}/${plan.date.year}',
+                style: const TextStyle(fontSize: 12, color: Colors.white60)),
+            ])),
+            _amount(plan.cents, size: 16),
+            if (!plan.completed) PopupMenuButton<String>(onSelected: (action) =>
+              action == 'complete' ? _completePlannedContribution(plan) : _deletePlannedContribution(plan),
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: 'complete', child: Text('Confirmar aporte')),
+                PopupMenuItem(value: 'delete', child: Text('Cancelar reserva')),
+              ]),
+          ]))),
       const SizedBox(height: 14),
       Container(padding: const EdgeInsets.all(18),
         decoration: BoxDecoration(color: const Color(0xFF18242C), borderRadius: BorderRadius.circular(18)),
@@ -786,7 +900,11 @@ class _FinancaAppState extends State<FinancaApp> {
     final sorted = [...monthly]..sort((a, b) => b.date.compareTo(a.date));
     final pendingInvoices = cards.where((c) => _invoiceFor(c, now) > 0).toList();
     final pendingTotal = pendingInvoices.fold<int>(0, (total, c) => total + _invoiceFor(c, now));
-    final availableAfterCommitments = income - expenses + plannedIncome - plannedExpenses - pendingTotal;
+    final reservedContributions = plannedContributions.where((p) => !p.completed && p.date.year == now.year && p.date.month == now.month)
+      .fold<int>(0, (total, p) => total + p.cents);
+    final completedContributions = plannedContributions.where((p) => p.completed && p.date.year == now.year && p.date.month == now.month)
+      .fold<int>(0, (total, p) => total + p.cents);
+    final availableAfterCommitments = income - expenses + plannedIncome - plannedExpenses - pendingTotal - reservedContributions - completedContributions;
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       navigatorKey: _navigatorKey,
@@ -846,7 +964,7 @@ class _FinancaAppState extends State<FinancaApp> {
                 const SizedBox(height: 12),
                 Row(children: [
                   const Expanded(child: Text('Compromissos do mês', style: TextStyle(color: Color(0xFFFF8D91)))),
-                  SizedBox(width: 140, child: _amount(expenses + plannedExpenses + pendingTotal, size: 19)),
+                  SizedBox(width: 140, child: _amount(expenses + plannedExpenses + pendingTotal + reservedContributions + completedContributions, size: 19)),
                 ]),
                 if (debts.isNotEmpty) ...[
                   const SizedBox(height: 10),
@@ -862,7 +980,7 @@ class _FinancaAppState extends State<FinancaApp> {
                 _amount(expenses, size: 22),
               ],
             ]))),
-            if (tab == 0 && (pendingInvoices.isNotEmpty || plannedExpenses > 0 || debts.isNotEmpty)) ...[
+            if (tab == 0 && (pendingInvoices.isNotEmpty || plannedExpenses > 0 || debts.isNotEmpty || reservedContributions > 0 || completedContributions > 0)) ...[
               const SizedBox(height: 12),
               Card(color: const Color(0xFF18242C),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
@@ -882,6 +1000,12 @@ class _FinancaAppState extends State<FinancaApp> {
                       const Expanded(child: Text('Outras despesas previstas')),
                       _amount(plannedExpenses, size: 15),
                     ]),
+                    for (final plan in plannedContributions.where((p) => p.date.year == now.year && p.date.month == now.month)) Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 5),
+                      child: Row(children: [
+                        Expanded(child: Text('Aporte ${plan.name} (${plan.completed ? 'realizado' : 'reservado'})')),
+                        _amount(plan.cents, size: 15),
+                      ])),
                     if (debts.isNotEmpty) ...[
                       const Divider(height: 22),
                       const Align(alignment: Alignment.centerLeft, child: Text('Dívidas cadastradas (fora do cálculo)', style: TextStyle(fontSize: 12, color: Colors.white60))),
